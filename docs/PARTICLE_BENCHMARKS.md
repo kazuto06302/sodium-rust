@@ -55,6 +55,28 @@ At 10,000 particles, capture several consecutive lines. Also note the in-game FP
 - Both low with poor FPS points toward standard ParticleEngine rendering, GPU work, or other client rendering costs.
 - These are in-game measurements, not controlled microbenchmarks. World state, warm-up, background activity and frame load can affect results.
 
+
+## Separated measurements — 10,000 particles
+
+Collected on 2026-12-12 with the separated benchmark implementation. Each row represents 20 client ticks.
+
+| Run | Rust compute avg (ms) | Rust compute max (ms) | Java sync avg (ms) | Java sync max (ms) | Samples |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.0866 | 0.1630 | 2.1701 | 3.3170 | 20 |
+| 2 | 0.0911 | 0.2085 | 1.8930 | 2.4978 | 20 |
+| 3 | 0.0867 | 0.1171 | 2.3715 | 3.9438 | 20 |
+| 4 | 0.0869 | 0.1969 | 2.2813 | 3.6748 | 20 |
+| **Mean of run averages** | **0.0878** | — | **2.1790** | — | — |
+| **Highest observed maximum** | — | **0.2085** | — | **3.9438** | — |
+
+### Interpretation of this run
+
+- Rust's in-buffer update is approximately 0.088 ms on average for 10,000 particles.
+- Java-side download, object synchronization and ID reconciliation take approximately 2.179 ms on average.
+- The measured Java synchronization path is roughly 24.8 times the Rust compute time. This comparison is indicative, not a complete end-to-end CPU profile.
+- The current evidence points to Java/JNI synchronization and per-particle object handling as the next CPU-side optimization target, rather than the Rust integration itself.
+- FPS/frame-time measurements were not supplied, so the rendering bottleneck has not yet been isolated. These CPU timings do not include ParticleEngine rendering.
+
 ## Next steps
 
 1. Collect separated compute and Java synchronization measurements at 10,000 particles.
