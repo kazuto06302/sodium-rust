@@ -18,7 +18,6 @@ public final class RustParticleManager {
     private RustManagedParticle[] particleScratch = new RustManagedParticle[0];
     private long[] orderedIds = new long[0];
     private RustManagedParticle[] orderedParticles = new RustManagedParticle[0];
-    private int[] nativeIndexScratch = new int[0];
     private int orderedCount;
     private boolean orderedIndexValid = true;
 
@@ -331,6 +330,5 @@ public final class RustParticleManager {
         int capacity = Math.max(required, Math.max(16, orderedIds.length + (orderedIds.length >> 1)));
         orderedIds = java.util.Arrays.copyOf(orderedIds, capacity);
         orderedParticles = java.util.Arrays.copyOf(orderedParticles, capacity);
-        nativeIndexScratch = java.util.Arrays.copyOf(nativeIndexScratch, capacity);
     }
 }
