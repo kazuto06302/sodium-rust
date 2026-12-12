@@ -19,8 +19,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument;
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
+import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
+import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 public final class RustParticleClientRuntime {
     private static final int DEFAULT_BATCH_SIZE = 10_000;
@@ -85,7 +85,7 @@ public final class RustParticleClientRuntime {
 
     private static int startBenchmark(Minecraft client, BenchmarkMode mode, int count) {
         if (!SodiumRustClient.isRuntimeReady()) {
-            client.player.displayClientMessage(Component.literal("Sodium-Rust native runtime is not ready."), false);
+            client.player.sendOverlayMessage(Component.literal("Sodium-Rust native runtime is not ready."));
             return 0;
         }
         if (client.level == null || client.player == null) {
@@ -102,14 +102,14 @@ public final class RustParticleClientRuntime {
 
         if (mode == BenchmarkMode.RUST) {
             spawnRustBatch(client, client.player, count);
-            client.player.displayClientMessage(Component.literal(
+            client.player.sendOverlayMessage(Component.literal(
                     "Started Rust particle benchmark: " + count + " particles. Check the game log after each 20-tick sample."
-            ), false);
+            ));
         } else {
             spawnJavaBatch(client, client.player, count);
-            client.player.displayClientMessage(Component.literal(
+            client.player.sendOverlayMessage(Component.literal(
                     "Started Java/ParticleEngine baseline: " + count + " particles. Check the game log after each 20-tick sample."
-            ), false);
+            ));
         }
         return 1;
     }
