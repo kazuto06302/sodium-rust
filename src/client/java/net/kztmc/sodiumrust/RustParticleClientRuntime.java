@@ -89,7 +89,6 @@ public final class RustParticleClientRuntime {
             return 0;
         }
         if (client.level == null || client.player == null) {
-            client.player.displayClientMessage(Component.literal("Join a world before starting the particle benchmark."), false);
             return 0;
         }
         if (client.level != activeLevel || buffer == null) {
