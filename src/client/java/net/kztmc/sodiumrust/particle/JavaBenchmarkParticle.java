@@ -12,6 +12,8 @@ public final class JavaBenchmarkParticle extends SingleQuadParticle {
     private static final double DELTA_TIME = 1.0 / 20.0;
     private static final double GRAVITY = 9.81;
     private static long accumulatedTickNanos;
+    private static long tickInvocationCounter;
+    private static final long SAMPLE_MASK = 63L;
 
     private double velocityX;
     private double velocityY;
@@ -39,7 +41,8 @@ public final class JavaBenchmarkParticle extends SingleQuadParticle {
 
     @Override
     public void tick() {
-        long start = System.nanoTime();
+        boolean sampled = (++tickInvocationCounter & SAMPLE_MASK) == 0L;
+        long start = sampled ? System.nanoTime() : 0L;
         try {
             if (++this.age >= this.lifetime) {
                 this.remove();
@@ -61,7 +64,11 @@ public final class JavaBenchmarkParticle extends SingleQuadParticle {
             this.yd = this.velocityY / 20.0;
             this.zd = this.velocityZ / 20.0;
         } finally {
-            accumulatedTickNanos += System.nanoTime() - start;
+            if (sampled) {
+                // Sample one of every 64 particle ticks and scale the elapsed time
+                // to reduce nanoTime instrumentation overhead at large particle counts.
+                accumulatedTickNanos += (System.nanoTime() - start) * 64L;
+            }
         }
     }
 
