@@ -68,9 +68,12 @@ public final class RustParticleClientRuntime {
     }
 
     private static void spawnDemoParticle(Minecraft client, Player player) {
-        double x = player.getX();
-        double y = player.getY() + 1.2;
-        double z = player.getZ();
+        // Spawn clearly in front of the player. Spawning at the player's
+        // position puts the quad inside the player model in first-person view.
+        double yaw = Math.toRadians(player.getYRot());
+        double x = player.getX() - Math.sin(yaw) * 2.0;
+        double y = player.getY() + 1.0;
+        double z = player.getZ() + Math.cos(yaw) * 2.0;
 
         SimpleParticleType type = RustParticles.TYPE;
         Particle created = client.particleEngine.createParticle(type, x, y, z, 0.0, 3.0, 0.0);
