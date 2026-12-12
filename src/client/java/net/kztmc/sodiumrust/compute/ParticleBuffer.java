@@ -33,8 +33,41 @@ public final class ParticleBuffer implements AutoCloseable {
         return new ParticleBuffer(handle, ages.length);
     }
 
+    /** Number of currently live particles in the native buffer. */
     public int particleCount() {
         return particleCount;
+    }
+
+    public int activeCount() {
+        int count = NativeBridge.nativeGetActiveCount(requireOpen());
+        if (count < 0) {
+            throw nativeFailure("get active count", count);
+        }
+        particleCount = count;
+        return count;
+    }
+
+    /** Appends one particle; lifetime must be greater than zero. */
+    public synchronized void spawn(float x, float y, float z,
+                                   float velocityX, float velocityY, float velocityZ,
+                                   float lifetime) {
+        spawnBatch(new float[]{x, y, z}, new float[]{velocityX, velocityY, velocityZ},
+                new float[]{lifetime});
+    }
+
+    /** Appends a batch. Each particle starts with age zero. */
+    public synchronized void spawnBatch(float[] positions, float[] velocities, float[] lifetimes) {
+        if (positions == null || velocities == null || lifetimes == null
+                || lifetimes.length > Integer.MAX_VALUE / 3
+                || positions.length != lifetimes.length * 3
+                || velocities.length != lifetimes.length * 3) {
+            throw new IllegalArgumentException("Particle spawn array lengths are inconsistent.");
+        }
+        int required = Math.addExact(particleCount, lifetimes.length);
+        ensureCapacity(required);
+        int status = NativeBridge.nativeSpawnParticles(requireOpen(), positions, velocities, lifetimes);
+        checkStatus("spawn", status);
+        particleCount = required;
     }
 
     /** Returns the reserved capacity, measured in particles. */
@@ -71,6 +104,7 @@ public final class ParticleBuffer implements AutoCloseable {
         if (result < 0) {
             throw nativeFailure("update", result);
         }
+        particleCount = result;
         return result;
     }
 

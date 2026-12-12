@@ -120,9 +120,57 @@ impl ParticleBuffer {
         Ok(())
     }
 
+    /// Updates live particles, then compacts expired entries in-place.
+    /// All four arrays retain their allocation so later spawns can reuse it.
     fn update(&mut self, delta_time: f32, gravity: f32) -> usize {
-        let Self { positions, velocities, ages, lifetimes } = self;
-        update_particles(positions, velocities, ages, lifetimes, delta_time, gravity)
+        update_particles_sequential(
+            &mut self.positions,
+            &mut self.velocities,
+            &mut self.ages,
+            &self.lifetimes,
+            delta_time,
+            gravity,
+        );
+        self.compact_expired();
+        self.len()
+    }
+
+    fn spawn_batch(&mut self, positions: &[f32], velocities: &[f32], lifetimes: &[f32]) -> Result<(), ()> {
+        let count = lifetimes.len();
+        let vector_len = count.checked_mul(3).ok_or(())?;
+        if positions.len() != vector_len || velocities.len() != vector_len
+            || positions.iter().chain(velocities).any(|v| !v.is_finite())
+            || lifetimes.iter().any(|v| !v.is_finite() || *v <= 0.0)
+        {
+            return Err(());
+        }
+        let new_len = self.len().checked_add(count).ok_or(())?;
+        self.ensure_capacity(new_len)?;
+        self.positions.extend_from_slice(positions);
+        self.velocities.extend_from_slice(velocities);
+        self.ages.extend(std::iter::repeat_n(0.0, count));
+        self.lifetimes.extend_from_slice(lifetimes);
+        Ok(())
+    }
+
+    fn compact_expired(&mut self) {
+        let mut write = 0usize;
+        for read in 0..self.len() {
+            if self.ages[read] >= self.lifetimes[read] {
+                continue;
+            }
+            if write != read {
+                self.positions.copy_within(read * 3..read * 3 + 3, write * 3);
+                self.velocities.copy_within(read * 3..read * 3 + 3, write * 3);
+                self.ages[write] = self.ages[read];
+                self.lifetimes[write] = self.lifetimes[read];
+            }
+            write += 1;
+        }
+        self.positions.truncate(write * 3);
+        self.velocities.truncate(write * 3);
+        self.ages.truncate(write);
+        self.lifetimes.truncate(write);
     }
 
     fn is_valid(&self) -> bool {
@@ -388,6 +436,46 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeEnsur
     };
 
     result
+}
+
+/// Appends a batch of new particles. New particles start at age zero.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSpawnParticles<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    positions_array: JFloatArray<'local>,
+    velocities_array: JFloatArray<'local>,
+    lifetimes_array: JFloatArray<'local>,
+) -> jint {
+    if !is_initialized() { return STATUS_NOT_INITIALIZED; }
+    let positions_len = match env.get_array_length(&positions_array) { Ok(v) => v as usize, Err(_) => return STATUS_JNI_ERROR };
+    let velocities_len = match env.get_array_length(&velocities_array) { Ok(v) => v as usize, Err(_) => return STATUS_JNI_ERROR };
+    let count = match env.get_array_length(&lifetimes_array) { Ok(v) => v as usize, Err(_) => return STATUS_JNI_ERROR };
+    let vector_len = match count.checked_mul(3) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
+    if positions_len != vector_len || velocities_len != vector_len { return STATUS_INVALID_ARGUMENT; }
+    let mut positions = vec![0.0; vector_len];
+    let mut velocities = vec![0.0; vector_len];
+    let mut lifetimes = vec![0.0; count];
+    if env.get_float_array_region(&positions_array, 0, &mut positions).is_err()
+        || env.get_float_array_region(&velocities_array, 0, &mut velocities).is_err()
+        || env.get_float_array_region(&lifetimes_array, 0, &mut lifetimes).is_err() {
+        return STATUS_JNI_ERROR;
+    }
+    let shared = match get_buffer(handle) { Ok(v) => v, Err(status) => return status };
+    match lock_unpoisoned(&shared).spawn_batch(&positions, &velocities, &lifetimes) {
+        Ok(()) => STATUS_SUCCESS,
+        Err(()) => STATUS_INVALID_ARGUMENT,
+    }
+}
+
+/// Returns the current number of live particles.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeGetActiveCount(
+    _env: JNIEnv, _class: JClass, handle: jlong,
+) -> jint {
+    let shared = match get_buffer(handle) { Ok(v) => v, Err(status) => return status };
+    lock_unpoisoned(&shared).len().min(jint::MAX as usize) as jint
 }
 
 /// Updates the Rust-owned buffer without transferring particle arrays.

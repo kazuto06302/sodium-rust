@@ -64,6 +64,10 @@ public final class NativeBridge {
             int requiredCapacity
     );
 
+    public static native int nativeSpawnParticles(long handle, float[] positions, float[] velocities, float[] lifetimes);
+
+    public static native int nativeGetActiveCount(long handle);
+
     public static native int nativeUpdateParticleBuffer(
             long handle,
             float deltaTime,
