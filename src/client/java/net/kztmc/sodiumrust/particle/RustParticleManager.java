@@ -64,8 +64,7 @@ public final class RustParticleManager {
 
         long syncStart = System.nanoTime();
         ensureScratchCapacity(count);
-        buffer.download(positions, velocities, ages);
-        buffer.downloadParticleIds(ids);
+        buffer.downloadSnapshot(positions, velocities, ages, ids);
 
         long currentUpdate = nextUpdateSerial();
         for (int i = 0; i < count; i++) {
