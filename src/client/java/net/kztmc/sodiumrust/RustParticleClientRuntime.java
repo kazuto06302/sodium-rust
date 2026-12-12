@@ -165,8 +165,11 @@ public final class RustParticleClientRuntime {
             double averageMs = syncTimeNanos / (double) syncSamples / 1_000_000.0;
             double maxMs = maxSyncTimeNanos / 1_000_000.0;
             SodiumRustClient.LOGGER.info(
-                    "Rust particle sync benchmark: active={}, tracked={}, avg={:.4f} ms, max={:.4f} ms, samples={}",
-                    activeCount, MANAGER.trackedParticleCount(), averageMs, maxMs, syncSamples
+                    "Rust particle sync benchmark: active={}, tracked={}, avg={} ms, max={} ms, samples={}",
+                    activeCount, MANAGER.trackedParticleCount(),
+                    String.format(java.util.Locale.ROOT, "%.4f", averageMs),
+                    String.format(java.util.Locale.ROOT, "%.4f", maxMs),
+                    syncSamples
             );
             resetSyncMetrics();
         }
