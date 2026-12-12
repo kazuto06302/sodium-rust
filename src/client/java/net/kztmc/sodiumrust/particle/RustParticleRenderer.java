@@ -113,6 +113,7 @@ public final class RustParticleRenderer {
         VertexConsumer vertices = stagedBuffer.getVertexBuilder(draw);
         float[] positions = SNAPSHOT.positions();
         float[] ages = SNAPSHOT.ages();
+        float[] lifetimes = SNAPSHOT.lifetimes();
 
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
@@ -121,7 +122,9 @@ public final class RustParticleRenderer {
             float centerZ = (float) (positions[offset + 2] - cameraPos.z);
 
             float halfSize = 0.12f;
-            float fade = Math.max(0.15f, 1.0f - ages[i] / 60.0f);
+            float lifetime = Math.max(lifetimes[i], 0.0001f);
+            float remaining = Math.max(0.0f, 1.0f - ages[i] / lifetime);
+            float fade = Math.min(1.0f, remaining * 4.0f);
             float alpha = 0.9f * fade;
 
             float rx = RIGHT.x * halfSize;
