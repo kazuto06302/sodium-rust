@@ -1,0 +1,106 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "sodium-rust" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+
+    maven {
+        name = "CaffeineMC"
+        url = "https://maven.caffeinemc.net/releases"
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // Sodium 0.9.4 for Minecraft 26.3
+    implementation "net.caffeinemc:sodium-fabric:0.9.4+mc26.3"
+}
+
+def generatedNativeResources = layout.buildDirectory.dir("generated/resources/main")
+sourceSets.main.resources.srcDir(generatedNativeResources)
+
+tasks.register("buildNative", Exec) {
+    group = "build"
+    description = "Builds the Windows x64 Rust JNI library."
+    workingDir projectDir
+
+    doFirst {
+        if (!System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows")) {
+            throw new GradleException("The current MVP native build is Windows x64 only.")
+        }
+        if (!file("native/Cargo.toml").exists()) {
+            throw new GradleException("native/Cargo.toml was not found.")
+        }
+    }
+
+    commandLine "cargo",
+            "build",
+            "--release",
+            "--target", "x86_64-pc-windows-msvc",
+            "--manifest-path", file("native/Cargo.toml").absolutePath
+}
+
+tasks.register("copyNative", Copy) {
+    group = "build"
+    description = "Copies the Rust DLL into generated mod resources."
+    dependsOn tasks.named("buildNative")
+
+    from("native/target/x86_64-pc-windows-msvc/release/sodium_rust.dll")
+    into(generatedNativeResources.map { it.dir("natives/windows-x86_64") })
+}
+
+tasks.named("processResources") {
+    dependsOn tasks.named("copyNative")
+    inputs.property("version", project.version)
+
+    filesMatching("fabric.mod.json") {
+        expand("version": project.version)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = "UTF-8"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+    withSourcesJar()
+}
+
+tasks.named("jar") {
+    from("LICENSE") {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            from components.java
+        }
+    }
+}

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "sodium-rust",
+  "version": "${version}",
+  "name": "Sodium-Rust",
+  "description": "A Rust-powered rendering extension for Sodium.",
+  "authors": ["kztmc"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "net.kztmc.sodiumrust.SodiumRustClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.166.0"
+  },
+  "suggests": {
+    "sodium": ">=0.9.4"
+  }
+}

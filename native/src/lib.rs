@@ -1,0 +1,833 @@
+use jni::objects::{JClass, JFloatArray, JLongArray};
+use jni::sys::{jfloat, jint, jlong};
+use jni::JNIEnv;
+use rayon::prelude::*;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Instant;
+
+// ============================================================
+// Configuration
+// ============================================================
+
+const PROTOCOL_VERSION: jint = 1;
+const PARALLEL_THRESHOLD: usize = 1_000_000;
+
+// Status codes shared with Java.
+const STATUS_SUCCESS: jint = 0;
+const STATUS_PROTOCOL_MISMATCH: jint = -1;
+const STATUS_NOT_INITIALIZED: jint = -2;
+const STATUS_INVALID_ARGUMENT: jint = -3;
+const STATUS_JNI_ERROR: jint = -4;
+const STATUS_INVALID_HANDLE: jint = -5;
+const STATUS_INTERNAL_ERROR: jint = -6;
+
+// ============================================================
+// Runtime state and native particle memory
+// ============================================================
+
+static INITIALIZED: AtomicBool = AtomicBool::new(false);
+static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
+
+struct ParticleBuffer {
+    positions: Vec<f32>,
+    velocities: Vec<f32>,
+    ages: Vec<f32>,
+    lifetimes: Vec<f32>,
+}
+
+impl ParticleBuffer {
+    fn len(&self) -> usize {
+        self.ages.len()
+    }
+
+    fn update(&mut self, delta_time: f32, gravity: f32) -> usize {
+        let Self { positions, velocities, ages, lifetimes } = self;
+        update_particles(positions, velocities, ages, lifetimes, delta_time, gravity)
+    }
+
+    fn is_valid(&self) -> bool {
+        self.positions.len() == self.len().saturating_mul(3)
+            && self.velocities.len() == self.len().saturating_mul(3)
+            && self.lifetimes.len() == self.len()
+            && self.positions.iter().all(|v| v.is_finite())
+            && self.velocities.iter().all(|v| v.is_finite())
+            && self.ages.iter().all(|v| v.is_finite())
+            && self.lifetimes.iter().all(|v| v.is_finite() && *v >= 0.0)
+    }
+}
+
+type SharedBuffer = Arc<Mutex<ParticleBuffer>>;
+type BufferRegistry = Mutex<HashMap<jlong, SharedBuffer>>;
+
+static BUFFER_REGISTRY: OnceLock<BufferRegistry> = OnceLock::new();
+
+fn registry() -> &'static BufferRegistry {
+    BUFFER_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn next_handle() -> Option<jlong> {
+    let value = NEXT_HANDLE
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current.checked_add(1).filter(|next| *next <= jlong::MAX as u64)
+        })
+        .ok()?;
+
+    if value == 0 || value > jlong::MAX as u64 {
+        return None;
+    }
+
+    Some(value as jlong)
+}
+
+fn register_buffer(buffer: ParticleBuffer) -> Option<jlong> {
+    let handle = next_handle()?;
+    lock_unpoisoned(registry()).insert(handle, Arc::new(Mutex::new(buffer)));
+    Some(handle)
+}
+
+fn get_buffer(handle: jlong) -> Option<SharedBuffer> {
+    if handle <= 0 {
+        return None;
+    }
+
+    lock_unpoisoned(registry()).get(&handle).cloned()
+}
+
+fn remove_buffer(handle: jlong) -> bool {
+    if handle <= 0 {
+        return false;
+    }
+
+    lock_unpoisoned(registry()).remove(&handle).is_some()
+}
+
+// ============================================================
+// Initialization
+// ============================================================
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeInitialize(
+    _env: JNIEnv,
+    _class: JClass,
+    protocol_version: jint,
+) -> jint {
+    if protocol_version != PROTOCOL_VERSION {
+        return STATUS_PROTOCOL_MISMATCH;
+    }
+
+    INITIALIZED.store(true, Ordering::SeqCst);
+    STATUS_SUCCESS
+}
+
+// ============================================================
+// Camera probe
+// ============================================================
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeProbe<'local>(
+    env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    camera_x: jfloat,
+    camera_y: jfloat,
+    camera_z: jfloat,
+    yaw: jfloat,
+    pitch: jfloat,
+) -> JFloatArray<'local> {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return empty_float_array(env);
+    }
+
+    let forward = camera_forward(yaw, pitch);
+    let result = [
+        PROTOCOL_VERSION as f32,
+        camera_x,
+        camera_y,
+        camera_z,
+        forward[0],
+        forward[1],
+        forward[2],
+    ];
+
+    let array = match env.new_float_array(result.len() as jint) {
+        Ok(array) => array,
+        Err(_) => return empty_float_array(env),
+    };
+
+    if env.set_float_array_region(&array, 0, &result).is_err() {
+        return empty_float_array(env);
+    }
+
+    array
+}
+
+fn empty_float_array<'local>(env: JNIEnv<'local>) -> JFloatArray<'local> {
+    env.new_float_array(0).unwrap_or_else(|_| {
+        // A second allocation failure leaves a pending JNI exception.
+        // Returning a null object is safer than panicking across JNI.
+        unsafe { JFloatArray::from_raw(std::ptr::null_mut()) }
+    })
+}
+
+// ============================================================
+// Existing array-based particle update - JNI
+// Kept for compatibility and benchmarking.
+// ============================================================
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdateParticles<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    positions_array: JFloatArray<'local>,
+    velocities_array: JFloatArray<'local>,
+    ages_array: JFloatArray<'local>,
+    lifetimes_array: JFloatArray<'local>,
+    delta_time: jfloat,
+    gravity: jfloat,
+) -> jint {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return STATUS_NOT_INITIALIZED;
+    }
+
+    if !valid_step(delta_time, gravity) {
+        return STATUS_INVALID_ARGUMENT;
+    }
+
+    let mut buffer = match read_particle_arrays(
+        &mut env,
+        &positions_array,
+        &velocities_array,
+        &ages_array,
+        &lifetimes_array,
+    ) {
+        Ok(buffer) => buffer,
+        Err(status) => return status,
+    };
+
+    let active = buffer.update(delta_time, gravity);
+
+    if write_float_array(&mut env, &positions_array, &buffer.positions).is_err()
+        || write_float_array(&mut env, &velocities_array, &buffer.velocities).is_err()
+        || write_float_array(&mut env, &ages_array, &buffer.ages).is_err()
+    {
+        return STATUS_JNI_ERROR;
+    }
+
+    active.min(jint::MAX as usize) as jint
+}
+
+// ============================================================
+// Native buffer API - JNI
+// ============================================================
+
+/// Creates a Rust-owned buffer and uploads the initial arrays.
+/// Returns 0 on failure, otherwise a positive opaque handle.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeCreateParticleBuffer<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    positions_array: JFloatArray<'local>,
+    velocities_array: JFloatArray<'local>,
+    ages_array: JFloatArray<'local>,
+    lifetimes_array: JFloatArray<'local>,
+) -> jlong {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return 0;
+    }
+
+    let buffer = match read_particle_arrays(
+        &mut env,
+        &positions_array,
+        &velocities_array,
+        &ages_array,
+        &lifetimes_array,
+    ) {
+        Ok(buffer) => buffer,
+        Err(_) => return 0,
+    };
+
+    register_buffer(buffer).unwrap_or(0)
+}
+
+/// Replaces all data in an existing buffer. The particle count may change.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUploadParticles<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    positions_array: JFloatArray<'local>,
+    velocities_array: JFloatArray<'local>,
+    ages_array: JFloatArray<'local>,
+    lifetimes_array: JFloatArray<'local>,
+) -> jint {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return STATUS_NOT_INITIALIZED;
+    }
+
+    let buffer = match read_particle_arrays(
+        &mut env,
+        &positions_array,
+        &velocities_array,
+        &ages_array,
+        &lifetimes_array,
+    ) {
+        Ok(buffer) => buffer,
+        Err(status) => return status,
+    };
+
+    let shared = match get_buffer(handle) {
+        Some(buffer) => buffer,
+        None => return STATUS_INVALID_HANDLE,
+    };
+
+    *lock_unpoisoned(&shared) = buffer;
+    STATUS_SUCCESS
+}
+
+/// Updates the Rust-owned buffer without transferring particle arrays.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdateParticleBuffer(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    delta_time: jfloat,
+    gravity: jfloat,
+) -> jint {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return STATUS_NOT_INITIALIZED;
+    }
+
+    if !valid_step(delta_time, gravity) {
+        return STATUS_INVALID_ARGUMENT;
+    }
+
+    let shared = match get_buffer(handle) {
+        Some(buffer) => buffer,
+        None => return STATUS_INVALID_HANDLE,
+    };
+
+    let mut buffer = lock_unpoisoned(&shared);
+    let active = buffer.update(delta_time, gravity);
+
+    active.min(jint::MAX as usize) as jint
+}
+
+/// Copies positions, velocities and ages into Java-owned output arrays.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownloadParticles<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    positions_out: JFloatArray<'local>,
+    velocities_out: JFloatArray<'local>,
+    ages_out: JFloatArray<'local>,
+) -> jint {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return STATUS_NOT_INITIALIZED;
+    }
+
+    let shared = match get_buffer(handle) {
+        Some(buffer) => buffer,
+        None => return STATUS_INVALID_HANDLE,
+    };
+
+    let buffer = lock_unpoisoned(&shared);
+
+    let positions_len = match env.get_array_length(&positions_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
+    let velocities_len = match env.get_array_length(&velocities_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
+    let ages_len = match env.get_array_length(&ages_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
+
+    if positions_len != buffer.positions.len()
+        || velocities_len != buffer.velocities.len()
+        || ages_len != buffer.ages.len()
+    {
+        return STATUS_INVALID_ARGUMENT;
+    }
+
+    if write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
+        || write_float_array(&mut env, &velocities_out, &buffer.velocities).is_err()
+        || write_float_array(&mut env, &ages_out, &buffer.ages).is_err()
+    {
+        return STATUS_JNI_ERROR;
+    }
+
+    STATUS_SUCCESS
+}
+
+/// Removes the handle from the registry. In-flight calls retain their Arc
+/// and finish safely; subsequent calls using this handle fail.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDestroyParticleBuffer(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+) -> jint {
+    if remove_buffer(handle) {
+        STATUS_SUCCESS
+    } else {
+        STATUS_INVALID_HANDLE
+    }
+}
+
+// ============================================================
+// Shutdown
+// ============================================================
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeShutdown(
+    _env: JNIEnv,
+    _class: JClass,
+) {
+    INITIALIZED.store(false, Ordering::SeqCst);
+    lock_unpoisoned(registry()).clear();
+}
+
+// ============================================================
+// JNI array helpers and validation
+// ============================================================
+
+fn valid_step(delta_time: f32, gravity: f32) -> bool {
+    delta_time.is_finite()
+        && gravity.is_finite()
+        && delta_time >= 0.0
+        && gravity >= 0.0
+}
+
+fn read_particle_arrays<'local>(
+    env: &mut JNIEnv<'local>,
+    positions_array: &JFloatArray<'local>,
+    velocities_array: &JFloatArray<'local>,
+    ages_array: &JFloatArray<'local>,
+    lifetimes_array: &JFloatArray<'local>,
+) -> Result<ParticleBuffer, jint> {
+    let positions_len = env
+        .get_array_length(positions_array)
+        .map_err(|_| STATUS_JNI_ERROR)? as usize;
+    let velocities_len = env
+        .get_array_length(velocities_array)
+        .map_err(|_| STATUS_JNI_ERROR)? as usize;
+    let ages_len = env
+        .get_array_length(ages_array)
+        .map_err(|_| STATUS_JNI_ERROR)? as usize;
+    let lifetimes_len = env
+        .get_array_length(lifetimes_array)
+        .map_err(|_| STATUS_JNI_ERROR)? as usize;
+
+    let vector_len = ages_len.checked_mul(3).ok_or(STATUS_INVALID_ARGUMENT)?;
+
+    if positions_len != vector_len
+        || velocities_len != vector_len
+        || lifetimes_len != ages_len
+    {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+
+    let mut positions = vec![0.0; positions_len];
+    let mut velocities = vec![0.0; velocities_len];
+    let mut ages = vec![0.0; ages_len];
+    let mut lifetimes = vec![0.0; lifetimes_len];
+
+    env.get_float_array_region(positions_array, 0, &mut positions)
+        .map_err(|_| STATUS_JNI_ERROR)?;
+    env.get_float_array_region(velocities_array, 0, &mut velocities)
+        .map_err(|_| STATUS_JNI_ERROR)?;
+    env.get_float_array_region(ages_array, 0, &mut ages)
+        .map_err(|_| STATUS_JNI_ERROR)?;
+    env.get_float_array_region(lifetimes_array, 0, &mut lifetimes)
+        .map_err(|_| STATUS_JNI_ERROR)?;
+
+    let buffer = ParticleBuffer {
+        positions,
+        velocities,
+        ages,
+        lifetimes,
+    };
+
+    if !buffer.is_valid() {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+
+    Ok(buffer)
+}
+
+fn write_float_array<'local>(
+    env: &mut JNIEnv<'local>,
+    target: &JFloatArray<'local>,
+    values: &[f32],
+) -> Result<(), jint> {
+    let target_len = env
+        .get_array_length(target)
+        .map_err(|_| STATUS_JNI_ERROR)? as usize;
+
+    if target_len != values.len() {
+        return Err(STATUS_INVALID_ARGUMENT);
+    }
+
+    env.set_float_array_region(target, 0, values)
+        .map_err(|_| STATUS_JNI_ERROR)
+}
+
+// ============================================================
+// Camera calculation
+// ============================================================
+
+fn camera_forward(yaw: f32, pitch: f32) -> [f32; 3] {
+    let yaw = yaw.to_radians();
+    let pitch = pitch.to_radians();
+    let cos_pitch = pitch.cos();
+
+    [
+        -yaw.sin() * cos_pitch,
+        -pitch.sin(),
+        yaw.cos() * cos_pitch,
+    ]
+}
+
+// ============================================================
+// Particle update dispatcher
+// ============================================================
+
+fn update_particles(
+    positions: &mut [f32],
+    velocities: &mut [f32],
+    ages: &mut [f32],
+    lifetimes: &[f32],
+    delta_time: f32,
+    gravity: f32,
+) -> usize {
+    if ages.len() < PARALLEL_THRESHOLD {
+        update_particles_sequential(
+            positions, velocities, ages, lifetimes, delta_time, gravity,
+        )
+    } else {
+        update_particles_parallel(
+            positions, velocities, ages, lifetimes, delta_time, gravity,
+        )
+    }
+}
+
+fn update_particles_sequential(
+    positions: &mut [f32],
+    velocities: &mut [f32],
+    ages: &mut [f32],
+    lifetimes: &[f32],
+    delta_time: f32,
+    gravity: f32,
+) -> usize {
+    let mut active_count = 0;
+
+    for i in 0..ages.len() {
+        if ages[i] >= lifetimes[i] {
+            continue;
+        }
+
+        let offset = i * 3;
+        velocities[offset + 1] -= gravity * delta_time;
+
+        positions[offset] += velocities[offset] * delta_time;
+        positions[offset + 1] += velocities[offset + 1] * delta_time;
+        positions[offset + 2] += velocities[offset + 2] * delta_time;
+
+        ages[i] += delta_time;
+        active_count += 1;
+    }
+
+    active_count
+}
+
+fn update_particles_parallel(
+    positions: &mut [f32],
+    velocities: &mut [f32],
+    ages: &mut [f32],
+    lifetimes: &[f32],
+    delta_time: f32,
+    gravity: f32,
+) -> usize {
+    positions
+        .par_chunks_exact_mut(3)
+        .zip(velocities.par_chunks_exact_mut(3))
+        .zip(ages.par_iter_mut())
+        .zip(lifetimes.par_iter())
+        .map(|(((position, velocity), age), lifetime)| {
+            if *age >= *lifetime {
+                return 0usize;
+            }
+
+            velocity[1] -= gravity * delta_time;
+            position[0] += velocity[0] * delta_time;
+            position[1] += velocity[1] * delta_time;
+            position[2] += velocity[2] * delta_time;
+            *age += delta_time;
+
+            1usize
+        })
+        .sum()
+}
+
+// ============================================================
+// Existing array-based benchmark - JNI
+// ============================================================
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBenchmarkParticleUpdate<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    positions_array: JFloatArray<'local>,
+    velocities_array: JFloatArray<'local>,
+    ages_array: JFloatArray<'local>,
+    lifetimes_array: JFloatArray<'local>,
+    delta_time: jfloat,
+    gravity: jfloat,
+    mode: jint,
+) -> JLongArray<'local> {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return create_benchmark_result(&mut env, STATUS_NOT_INITIALIZED as jlong, 0);
+    }
+
+    if !valid_step(delta_time, gravity) || !(mode == 0 || mode == 1) {
+        return create_benchmark_result(&mut env, STATUS_INVALID_ARGUMENT as jlong, 0);
+    }
+
+    let mut buffer = match read_particle_arrays(
+        &mut env,
+        &positions_array,
+        &velocities_array,
+        &ages_array,
+        &lifetimes_array,
+    ) {
+        Ok(buffer) => buffer,
+        Err(status) => return create_benchmark_result(&mut env, status as jlong, 0),
+    };
+
+    let start = Instant::now();
+    let active = {
+        let ParticleBuffer { positions, velocities, ages, lifetimes } = &mut buffer;
+        match mode {
+            0 => update_particles_sequential(positions, velocities, ages, lifetimes, delta_time, gravity),
+            1 => update_particles_parallel(positions, velocities, ages, lifetimes, delta_time, gravity),
+            _ => unreachable!(),
+        }
+    };
+    let elapsed_ns = start.elapsed().as_nanos().min(jlong::MAX as u128) as jlong;
+
+    if write_float_array(&mut env, &positions_array, &buffer.positions).is_err()
+        || write_float_array(&mut env, &velocities_array, &buffer.velocities).is_err()
+        || write_float_array(&mut env, &ages_array, &buffer.ages).is_err()
+    {
+        return create_benchmark_result(&mut env, STATUS_JNI_ERROR as jlong, 0);
+    }
+
+    create_benchmark_result(&mut env, elapsed_ns, active as jlong)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBenchmarkParticleBufferUpdate<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    delta_time: jfloat,
+    gravity: jfloat,
+) -> JLongArray<'local> {
+    if !INITIALIZED.load(Ordering::SeqCst) {
+        return create_benchmark_result(
+            &mut env,
+            STATUS_NOT_INITIALIZED as jlong,
+            0,
+        );
+    }
+
+    if !valid_step(delta_time, gravity) {
+        return create_benchmark_result(
+            &mut env,
+            STATUS_INVALID_ARGUMENT as jlong,
+            0,
+        );
+    }
+
+    let shared = match get_buffer(handle) {
+        Some(buffer) => buffer,
+        None => {
+            return create_benchmark_result(
+                &mut env,
+                STATUS_INVALID_HANDLE as jlong,
+                0,
+            );
+        }
+    };
+
+    let mut buffer = lock_unpoisoned(&shared);
+
+    // Lock acquisition is excluded from the Rust compute measurement.
+    let start = Instant::now();
+    let active = buffer.update(delta_time, gravity);
+    let elapsed_ns = start.elapsed()
+        .as_nanos()
+        .min(jlong::MAX as u128) as jlong;
+
+    create_benchmark_result(
+        &mut env,
+        elapsed_ns,
+        active as jlong,
+    )
+}
+
+fn create_benchmark_result<'local>(
+    env: &mut JNIEnv<'local>,
+    elapsed_ns: jlong,
+    active_count: jlong,
+) -> JLongArray<'local> {
+    let result = match env.new_long_array(2) {
+        Ok(array) => array,
+        Err(_) => {
+            return env.new_long_array(0).unwrap_or_else(|_| unsafe {
+                JLongArray::from_raw(std::ptr::null_mut())
+            });
+        }
+    };
+
+    let values = [elapsed_ns, active_count];
+    if env.set_long_array_region(&result, 0, &values).is_err() {
+        return env.new_long_array(0).unwrap_or_else(|_| unsafe {
+            JLongArray::from_raw(std::ptr::null_mut())
+        });
+    }
+
+    result
+}
+
+// ============================================================
+// Unit tests
+// ============================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forward_vector_is_unit_length() {
+        let forward = camera_forward(45.0, 30.0);
+        let length = (forward[0] * forward[0]
+            + forward[1] * forward[1]
+            + forward[2] * forward[2])
+            .sqrt();
+        assert!((length - 1.0).abs() < 0.0001);
+    }
+
+    #[test]
+    fn zero_rotation_points_forward_on_positive_z() {
+        let forward = camera_forward(0.0, 0.0);
+        assert!(forward[0].abs() < 0.0001);
+        assert!(forward[1].abs() < 0.0001);
+        assert!((forward[2] - 1.0).abs() < 0.0001);
+    }
+
+    #[test]
+    fn particle_batch_updates_positions_and_velocity() {
+        let mut positions = vec![0.0, 0.0, 0.0];
+        let mut velocities = vec![1.0, 2.0, 3.0];
+        let mut ages = vec![0.0];
+        let lifetimes = vec![10.0];
+
+        let active = update_particles_sequential(
+            &mut positions, &mut velocities, &mut ages, &lifetimes, 0.5, 9.81,
+        );
+
+        assert_eq!(active, 1);
+        assert!((positions[0] - 0.5).abs() < 0.0001);
+        assert!((positions[1] - -1.4525).abs() < 0.0001);
+        assert!((positions[2] - 1.5).abs() < 0.0001);
+        assert!((velocities[1] - -2.905).abs() < 0.0001);
+        assert!((ages[0] - 0.5).abs() < 0.0001);
+    }
+
+    #[test]
+    fn expired_particles_are_not_updated() {
+        let mut positions = vec![0.0, 0.0, 0.0];
+        let mut velocities = vec![1.0, 2.0, 3.0];
+        let mut ages = vec![10.0];
+        let lifetimes = vec![10.0];
+
+        let active = update_particles_sequential(
+            &mut positions, &mut velocities, &mut ages, &lifetimes, 0.5, 9.81,
+        );
+
+        assert_eq!(active, 0);
+        assert_eq!(positions, vec![0.0, 0.0, 0.0]);
+        assert_eq!(velocities, vec![1.0, 2.0, 3.0]);
+        assert_eq!(ages, vec![10.0]);
+    }
+
+    #[test]
+    fn parallel_and_sequential_results_match() {
+        let count = 10_000;
+        let mut seq_positions = vec![0.0f32; count * 3];
+        let mut par_positions = vec![0.0f32; count * 3];
+        let mut seq_velocities = vec![1.0f32; count * 3];
+        let mut par_velocities = vec![1.0f32; count * 3];
+        let mut seq_ages = vec![0.0f32; count];
+        let mut par_ages = vec![0.0f32; count];
+        let lifetimes = vec![10.0f32; count];
+
+        let seq_count = update_particles_sequential(
+            &mut seq_positions, &mut seq_velocities, &mut seq_ages, &lifetimes, 0.05, 9.81,
+        );
+        let par_count = update_particles_parallel(
+            &mut par_positions, &mut par_velocities, &mut par_ages, &lifetimes, 0.05, 9.81,
+        );
+
+        assert_eq!(seq_count, par_count);
+        assert_eq!(seq_positions, par_positions);
+        assert_eq!(seq_velocities, par_velocities);
+        assert_eq!(seq_ages, par_ages);
+    }
+
+    #[test]
+    fn empty_particle_batch_is_supported() {
+        let mut positions = Vec::new();
+        let mut velocities = Vec::new();
+        let mut ages = Vec::new();
+        let lifetimes = Vec::new();
+
+        assert_eq!(
+            update_particles(&mut positions, &mut velocities, &mut ages, &lifetimes, 0.05, 9.81),
+            0
+        );
+    }
+
+    #[test]
+    fn native_buffer_registry_round_trip() {
+        let buffer = ParticleBuffer {
+            positions: vec![0.0, 0.0, 0.0],
+            velocities: vec![1.0, 2.0, 3.0],
+            ages: vec![0.0],
+            lifetimes: vec![10.0],
+        };
+
+        let handle = register_buffer(buffer).expect("handle should be allocated");
+        let shared = get_buffer(handle).expect("buffer should exist");
+        {
+            let mut guard = lock_unpoisoned(&shared);
+            assert_eq!(guard.len(), 1);
+            guard.update(0.5, 9.81);
+            assert!((guard.positions[0] - 0.5).abs() < 0.0001);
+        }
+
+        assert!(remove_buffer(handle));
+        assert!(get_buffer(handle).is_none());
+        assert!(!remove_buffer(handle));
+    }
+}

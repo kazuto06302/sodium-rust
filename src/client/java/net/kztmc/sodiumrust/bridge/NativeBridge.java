@@ -1,0 +1,82 @@
+package net.kztmc.sodiumrust.bridge;
+
+public final class NativeBridge {
+    public static final int PROTOCOL_VERSION = 1;
+    public static final int STATUS_OK = 0;
+
+    private NativeBridge() {
+    }
+
+    public static native int nativeInitialize(int protocolVersion);
+
+    /**
+     * Returns:
+     * [protocol, cameraX, cameraY, cameraZ, forwardX, forwardY, forwardZ]
+     *
+     * This is a JNI/compute smoke test, not a rendering call.
+     */
+    public static native float[] nativeProbe(
+            float cameraX,
+            float cameraY,
+            float cameraZ,
+            float yawDegrees,
+            float pitchDegrees
+    );
+
+    public static native void nativeShutdown();
+
+    public static native int nativeUpdateParticles(
+            float[] positions,
+            float[] velocities,
+            float[] ages,
+            float[] lifetimes,
+            float deltaTime,
+            float gravity
+    );
+
+    public static native long[] nativeBenchmarkParticleUpdate(
+            float[] positions,
+            float[] velocities,
+            float[] ages,
+            float[] lifetimes,
+            float deltaTime,
+            float gravity,
+            int mode
+    );
+
+    public static native long nativeCreateParticleBuffer(
+            float[] positions,
+            float[] velocities,
+            float[] ages,
+            float[] lifetimes
+    );
+
+    public static native int nativeUploadParticles(
+            long handle,
+            float[] positions,
+            float[] velocities,
+            float[] ages,
+            float[] lifetimes
+    );
+
+    public static native int nativeUpdateParticleBuffer(
+            long handle,
+            float deltaTime,
+            float gravity
+    );
+
+    public static native int nativeDownloadParticles(
+            long handle,
+            float[] positionsOut,
+            float[] velocitiesOut,
+            float[] agesOut
+    );
+
+    public static native int nativeDestroyParticleBuffer(long handle);
+
+    public static native long[] nativeBenchmarkParticleBufferUpdate(
+            long handle,
+            float deltaTime,
+            float gravity
+    );
+}
