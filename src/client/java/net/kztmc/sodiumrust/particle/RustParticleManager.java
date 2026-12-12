@@ -113,65 +113,50 @@ public final class RustParticleManager {
 
         if (orderedIndexValid) {
             // Both sequences are ascending: Rust appends monotonically allocated IDs
-            // and compaction preserves survivor order. Merge them linearly instead of
-            // performing one segmented-map lookup for every particle.
+            // and compaction preserves survivor order. Merge and apply each matched
+            // particle in one pass, then compact the tracked arrays in place.
             long stageStart = System.nanoTime();
             int nativeIndex = 0;
+            int writeIndex = 0;
             for (int trackedIndex = 0; trackedIndex < orderedCount; trackedIndex++) {
                 long trackedId = orderedIds[trackedIndex];
                 while (nativeIndex < count && ids[nativeIndex] < trackedId) {
                     nativeIndex++;
                 }
 
+                RustManagedParticle particle = orderedParticles[trackedIndex];
                 if (nativeIndex < count && ids[nativeIndex] == trackedId) {
-                    // Ordered reconciliation uses nativeIndexScratch directly, so
-                    // the fallback path's last-seen serial is unnecessary here.
-                    nativeIndexScratch[trackedIndex] = nativeIndex;
+                    int offset = nativeIndex * 3;
+                    particle.applyRustState(
+                            positions[offset], positions[offset + 1], positions[offset + 2],
+                            velocities[offset], velocities[offset + 1], velocities[offset + 2],
+                            ages[nativeIndex]
+                    );
                     nativeIndex++;
+
+                    if (writeIndex != trackedIndex) {
+                        orderedIds[writeIndex] = trackedId;
+                        orderedParticles[writeIndex] = particle;
+                    }
+                    writeIndex++;
                 } else {
-                    nativeIndexScratch[trackedIndex] = -1;
-                }
-            }
-            lastMapLookupNanos = System.nanoTime() - stageStart;
-
-            stageStart = System.nanoTime();
-            for (int trackedIndex = 0; trackedIndex < orderedCount; trackedIndex++) {
-                int snapshotIndex = nativeIndexScratch[trackedIndex];
-                if (snapshotIndex < 0) continue;
-
-                RustManagedParticle particle = orderedParticles[trackedIndex];
-                int offset = snapshotIndex * 3;
-                particle.applyRustState(
-                        positions[offset], positions[offset + 1], positions[offset + 2],
-                        velocities[offset], velocities[offset + 1], velocities[offset + 2],
-                        ages[snapshotIndex]
-                );
-            }
-            lastStateApplyNanos = System.nanoTime() - stageStart;
-            lastObjectApplyNanos = System.nanoTime() - applyStart;
-
-            long reconcileStart = System.nanoTime();
-            int writeIndex = 0;
-            for (int trackedIndex = 0; trackedIndex < orderedCount; trackedIndex++) {
-                RustManagedParticle particle = orderedParticles[trackedIndex];
-                if (nativeIndexScratch[trackedIndex] < 0) {
                     particle.remove();
-                    particlesById.remove(orderedIds[trackedIndex]);
-                    continue;
+                    particlesById.remove(trackedId);
                 }
-
-                if (writeIndex != trackedIndex) {
-                    orderedIds[writeIndex] = orderedIds[trackedIndex];
-                    orderedParticles[writeIndex] = particle;
-                }
-                writeIndex++;
             }
+
             for (int i = writeIndex; i < orderedCount; i++) {
                 orderedIds[i] = 0L;
                 orderedParticles[i] = null;
             }
             orderedCount = writeIndex;
-            lastReconcileNanos = System.nanoTime() - reconcileStart;
+
+            // This combined stage replaces the former separate merge, state-apply,
+            // and reconciliation passes. Keep its cost in objectApply for profiling.
+            lastMapLookupNanos = 0L;
+            lastStateApplyNanos = System.nanoTime() - stageStart;
+            lastObjectApplyNanos = lastStateApplyNanos;
+            lastReconcileNanos = 0L;
         } else {
             // Compatibility fallback for a non-monotonic registration sequence.
             long stageStart = System.nanoTime();
