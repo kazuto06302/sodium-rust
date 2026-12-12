@@ -600,7 +600,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     let shared = match get_buffer(handle) { Ok(buffer) => buffer, Err(status) => return status };
     let buffer = lock_unpoisoned(&shared);
     let output_len = match env.get_array_length(&ids_out) { Ok(value) => value as usize, Err(_) => return STATUS_JNI_ERROR };
-    if output_len != buffer.ids.len() { return STATUS_INVALID_ARGUMENT; }
+    if output_len < buffer.ids.len() { return STATUS_INVALID_ARGUMENT; }
     if env.set_long_array_region(&ids_out, 0, &buffer.ids).is_err() { return STATUS_JNI_ERROR; }
     STATUS_SUCCESS
 }
@@ -713,7 +713,7 @@ fn write_float_array<'local>(
         .get_array_length(target)
         .map_err(|_| STATUS_JNI_ERROR)? as usize;
 
-    if target_len != values.len() {
+    if target_len < values.len() {
         return Err(STATUS_INVALID_ARGUMENT);
     }
 
