@@ -55,7 +55,13 @@ public class RustManagedParticle extends SingleQuadParticle {
         this.xo = this.x;
         this.yo = this.y;
         this.zo = this.z;
-        this.setPos(nextX, nextY, nextZ);
+
+        // This particle is Rust-simulated, hasPhysics=false, and has an empty tick().
+        // Minecraft 26.3's quad renderer and frustum test read x/y/z directly.
+        // Avoid Particle.setPos(), which allocates a new AABB every update.
+        this.x = nextX;
+        this.y = nextY;
+        this.z = nextZ;
     }
 
     final void applyRustVelocity(float velocityX, float velocityY, float velocityZ) {
