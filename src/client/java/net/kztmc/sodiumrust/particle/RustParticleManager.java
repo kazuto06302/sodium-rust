@@ -25,16 +25,15 @@ public final class RustParticleManager {
     private long lastObjectApplyNanos;
     private long lastReconcileNanos;
     private long lastMapLookupNanos;
-    private long lastMarkSeenNanos;
     private long lastStateApplyNanos;
     private long updateSerial;
 
     // Aggregate detailed stage timings over 20 client ticks to reduce noise.
     private static final int PROFILE_WINDOW_TICKS = 20;
     private int profileTicks;
-    private long profileSnapshotSum, profileMapLookupSum, profileMarkSeenSum;
+    private long profileSnapshotSum, profileMapLookupMarkSeenSum;
     private long profileStateApplySum, profileReconcileSum, profileSyncSum, profileObjectApplySum;
-    private long profileSnapshotMax, profileMapLookupMax, profileMarkSeenMax;
+    private long profileSnapshotMax, profileMapLookupMarkSeenMax;
     private long profileStateApplyMax, profileReconcileMax, profileSyncMax, profileObjectApplyMax;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
@@ -84,22 +83,15 @@ public final class RustParticleManager {
         long applyStart = System.nanoTime();
         long currentUpdate = nextUpdateSerial();
 
-        // Resolve IDs first, then mark and update particles in separate passes.
-        // Keeping references in a reusable array avoids repeating map lookups.
+        // Resolve each ID and mark its particle as seen in the same pass.
+        // State application remains separate to avoid the slower all-in-one loop.
         long stageStart = System.nanoTime();
         for (int i = 0; i < count; i++) {
-            particleScratch[i] = particlesById.get(ids[i]);
-        }
-        lastMapLookupNanos = System.nanoTime() - stageStart;
-
-        stageStart = System.nanoTime();
-        for (int i = 0; i < count; i++) {
-            RustManagedParticle particle = particleScratch[i];
+            RustManagedParticle particle = particlesById.get(ids[i]);
+            particleScratch[i] = particle;
             if (particle != null) particle.markSeen(currentUpdate);
         }
-        lastMarkSeenNanos = System.nanoTime() - stageStart;
-
-        stageStart = System.nanoTime();
+        lastMapLookupNanos = System.nanoTime() - stageStart;
         for (int i = 0; i < count; i++) {
             RustManagedParticle particle = particleScratch[i];
             if (particle == null) continue;
@@ -134,22 +126,19 @@ public final class RustParticleManager {
     public long lastObjectApplyNanos() { return lastObjectApplyNanos; }
     public long lastReconcileNanos() { return lastReconcileNanos; }
     public long lastMapLookupNanos() { return lastMapLookupNanos; }
-    public long lastMarkSeenNanos() { return lastMarkSeenNanos; }
     public long lastStateApplyNanos() { return lastStateApplyNanos; }
 
     private void recordDetailedProfile(int activeCount) {
         profileTicks++;
         profileSnapshotSum += lastSnapshotDownloadNanos;
-        profileMapLookupSum += lastMapLookupNanos;
-        profileMarkSeenSum += lastMarkSeenNanos;
+        profileMapLookupAndMarkSeenSum += lastMapLookupNanos;
         profileStateApplySum += lastStateApplyNanos;
         profileReconcileSum += lastReconcileNanos;
         profileSyncSum += lastSyncNanos;
         profileObjectApplySum += lastObjectApplyNanos;
 
         profileSnapshotMax = Math.max(profileSnapshotMax, lastSnapshotDownloadNanos);
-        profileMapLookupMax = Math.max(profileMapLookupMax, lastMapLookupNanos);
-        profileMarkSeenMax = Math.max(profileMarkSeenMax, lastMarkSeenNanos);
+        profileMapLookupAndMarkSeenMax = Math.max(profileMapLookupAndMarkSeenMax, lastMapLookupNanos);
         profileStateApplyMax = Math.max(profileStateApplyMax, lastStateApplyNanos);
         profileReconcileMax = Math.max(profileReconcileMax, lastReconcileNanos);
         profileSyncMax = Math.max(profileSyncMax, lastSyncNanos);
@@ -159,18 +148,16 @@ public final class RustParticleManager {
 
         double divisor = profileTicks * 1_000_000.0;
         SodiumRustClient.LOGGER.info(
-                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAvg={} ms, markSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupMax={} ms, markSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, samples={} ticks",
+                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, samples={} ticks",
                 activeCount, particlesById.size(),
                 formatMs(profileSnapshotSum / divisor),
-                formatMs(profileMapLookupSum / divisor),
-                formatMs(profileMarkSeenSum / divisor),
+                formatMs(profileMapLookupAndMarkSeenSum / divisor),
                 formatMs(profileStateApplySum / divisor),
                 formatMs(profileReconcileSum / divisor),
                 formatMs(profileObjectApplySum / divisor),
                 formatMs(profileSyncSum / divisor),
                 formatMs(profileSnapshotMax / 1_000_000.0),
-                formatMs(profileMapLookupMax / 1_000_000.0),
-                formatMs(profileMarkSeenMax / 1_000_000.0),
+                formatMs(profileMapLookupAndMarkSeenMax / 1_000_000.0),
                 formatMs(profileStateApplyMax / 1_000_000.0),
                 formatMs(profileReconcileMax / 1_000_000.0),
                 formatMs(profileObjectApplyMax / 1_000_000.0),
@@ -182,11 +169,10 @@ public final class RustParticleManager {
 
     private void resetDetailedProfile() {
         profileTicks = 0;
-        profileSnapshotSum = profileMapLookupSum = profileMarkSeenSum = 0L;
+        profileSnapshotSum = profileMapLookupAndMarkSeenSum = 0L;
         profileStateApplySum = profileReconcileSum = profileSyncSum = profileObjectApplySum = 0L;
-        profileSnapshotMax = profileMapLookupMax = profileMarkSeenMax = 0L;
+        profileSnapshotMax = profileMapLookupAndMarkSeenMax = 0L;
         profileStateApplyMax = profileReconcileMax = profileSyncMax = profileObjectApplyMax = 0L;
-        profileReconcileMax = profileSyncMax = profileObjectApplyMax = 0L;
     }
 
     private static String formatMs(double value) {
