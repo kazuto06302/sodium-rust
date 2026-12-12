@@ -14,7 +14,7 @@ import java.util.Map;
  */
 final class LongParticleMap {
     private static final int PAGE_SHIFT = 8;
-    private static final int PAGE_SIZE = 1 << PAGE_SHIFT;
+    static final int PAGE_SIZE = 1 << PAGE_SHIFT;
     private static final int PAGE_MASK = PAGE_SIZE - 1;
 
     // A segment contains 256 pages (65,536 particle IDs).
