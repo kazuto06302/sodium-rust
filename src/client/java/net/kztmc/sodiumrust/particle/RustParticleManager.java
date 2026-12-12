@@ -41,6 +41,8 @@ public final class RustParticleManager {
     private long profileStateApplySum, profileReconcileSum, profileSyncSum, profileObjectApplySum;
     private long profileSnapshotMax, profileMapLookupAndMarkSeenMax;
     private long profileStateApplyMax, profileReconcileMax, profileSyncMax, profileObjectApplyMax;
+    private long profileSampledPositionNanos, profileSampledVelocityNanos, profileSampledAgeNanos;
+    private long profileStateApplySamples;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
         if (spawnedIds == null || spawned == null || spawnedIds.length != spawned.size()) {
@@ -238,13 +240,22 @@ public final class RustParticleManager {
 
         if (profileTicks < PROFILE_WINDOW_TICKS) return;
 
+        long[] stateProfile = RustManagedParticle.consumeStateApplyProfile();
+        profileSampledPositionNanos = stateProfile[0];
+        profileSampledVelocityNanos = stateProfile[1];
+        profileSampledAgeNanos = stateProfile[2];
+        profileStateApplySamples = stateProfile[3];
+        double sampledDivisor = Math.max(1L, profileStateApplySamples) * 1_000_000.0;
         double divisor = profileTicks * 1_000_000.0;
         SodiumRustClient.LOGGER.info(
-                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, samples={} ticks",
+                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, statePositionAvg={} ms, stateVelocityAvg={} ms, stateAgeAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, stateProfileSamples={}, samples={} ticks",
                 activeCount, particlesById.size(),
                 formatMs(profileSnapshotSum / divisor),
                 formatMs(profileMapLookupAndMarkSeenSum / divisor),
                 formatMs(profileStateApplySum / divisor),
+                formatMs(profileSampledPositionNanos / sampledDivisor),
+                formatMs(profileSampledVelocityNanos / sampledDivisor),
+                formatMs(profileSampledAgeNanos / sampledDivisor),
                 formatMs(profileReconcileSum / divisor),
                 formatMs(profileObjectApplySum / divisor),
                 formatMs(profileSyncSum / divisor),
@@ -254,6 +265,7 @@ public final class RustParticleManager {
                 formatMs(profileReconcileMax / 1_000_000.0),
                 formatMs(profileObjectApplyMax / 1_000_000.0),
                 formatMs(profileSyncMax / 1_000_000.0),
+                profileStateApplySamples,
                 profileTicks
         );
         resetDetailedProfile();
@@ -265,6 +277,8 @@ public final class RustParticleManager {
         profileStateApplySum = profileReconcileSum = profileSyncSum = profileObjectApplySum = 0L;
         profileSnapshotMax = profileMapLookupAndMarkSeenMax = 0L;
         profileStateApplyMax = profileReconcileMax = profileSyncMax = profileObjectApplyMax = 0L;
+        profileSampledPositionNanos = profileSampledVelocityNanos = profileSampledAgeNanos = 0L;
+        profileStateApplySamples = 0L;
     }
 
     private static String formatMs(double value) {
