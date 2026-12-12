@@ -28,6 +28,20 @@ const STATUS_ALLOCATION_FAILED: jint = -7;
 // ============================================================
 
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
+static NEXT_PARTICLE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Reserves a globally unique, positive ID range for newly created particles.
+fn allocate_particle_ids(count: usize) -> Result<Vec<jlong>, ()> {
+    if count == 0 { return Ok(Vec::new()); }
+    let count_u64 = u64::try_from(count).map_err(|_| ())?;
+    let start = NEXT_PARTICLE_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+        current.checked_add(count_u64).filter(|end| *end <= jlong::MAX as u64)
+    }).map_err(|_| ())?;
+    let mut ids = Vec::new();
+    ids.try_reserve_exact(count).map_err(|_| ())?;
+    for offset in 0..count_u64 { ids.push((start + offset) as jlong); }
+    Ok(ids)
+}
 
 struct RuntimeState {
     initialized: bool,
@@ -67,6 +81,8 @@ struct ParticleBuffer {
     velocities: Vec<f32>,
     ages: Vec<f32>,
     lifetimes: Vec<f32>,
+    /// Stable identity aligned with every particle's data; survives compaction.
+    ids: Vec<jlong>,
 }
 
 impl ParticleBuffer {
@@ -80,6 +96,7 @@ impl ParticleBuffer {
             .min(self.velocities.capacity() / 3)
             .min(self.ages.capacity())
             .min(self.lifetimes.capacity())
+            .min(self.ids.capacity())
     }
 
     /// Reserves enough storage without changing the logical particle count.
@@ -102,6 +119,7 @@ impl ParticleBuffer {
         self.lifetimes
             .try_reserve(required.saturating_sub(self.lifetimes.len()))
             .map_err(|_| ())?;
+        self.ids.try_reserve(required.saturating_sub(self.ids.len())).map_err(|_| ())?;
         Ok(())
     }
 
@@ -117,6 +135,8 @@ impl ParticleBuffer {
         self.ages.extend_from_slice(&replacement.ages);
         self.lifetimes.clear();
         self.lifetimes.extend_from_slice(&replacement.lifetimes);
+        self.ids.clear();
+        self.ids.extend_from_slice(&replacement.ids);
         Ok(())
     }
 
@@ -146,10 +166,12 @@ impl ParticleBuffer {
         }
         let new_len = self.len().checked_add(count).ok_or(())?;
         self.ensure_capacity(new_len)?;
+        let new_ids = allocate_particle_ids(count)?;
         self.positions.extend_from_slice(positions);
         self.velocities.extend_from_slice(velocities);
         self.ages.extend(std::iter::repeat_n(0.0, count));
         self.lifetimes.extend_from_slice(lifetimes);
+        self.ids.extend(new_ids);
         Ok(())
     }
 
@@ -164,6 +186,7 @@ impl ParticleBuffer {
                 self.velocities.copy_within(read * 3..read * 3 + 3, write * 3);
                 self.ages[write] = self.ages[read];
                 self.lifetimes[write] = self.lifetimes[read];
+                self.ids[write] = self.ids[read];
             }
             write += 1;
         }
@@ -171,12 +194,15 @@ impl ParticleBuffer {
         self.velocities.truncate(write * 3);
         self.ages.truncate(write);
         self.lifetimes.truncate(write);
+        self.ids.truncate(write);
     }
 
     fn is_valid(&self) -> bool {
         self.positions.len() == self.len().saturating_mul(3)
             && self.velocities.len() == self.len().saturating_mul(3)
             && self.lifetimes.len() == self.len()
+            && self.ids.len() == self.len()
+            && self.ids.iter().all(|id| *id > 0)
             && self.positions.iter().all(|v| v.is_finite())
             && self.velocities.iter().all(|v| v.is_finite())
             && self.ages.iter().all(|v| v.is_finite())
@@ -565,6 +591,20 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     STATUS_SUCCESS
 }
 
+/// Copies stable particle IDs into a Java-owned output array.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownloadParticleIds<'local>(
+    mut env: JNIEnv<'local>, _class: JClass<'local>, handle: jlong, ids_out: JLongArray<'local>,
+) -> jint {
+    if !is_initialized() { return STATUS_NOT_INITIALIZED; }
+    let shared = match get_buffer(handle) { Ok(buffer) => buffer, Err(status) => return status };
+    let buffer = lock_unpoisoned(&shared);
+    let output_len = match env.get_array_length(&ids_out) { Ok(value) => value as usize, Err(_) => return STATUS_JNI_ERROR };
+    if output_len != buffer.ids.len() { return STATUS_INVALID_ARGUMENT; }
+    if env.set_long_array_region(&ids_out, 0, &buffer.ids).is_err() { return STATUS_JNI_ERROR; }
+    STATUS_SUCCESS
+}
+
 /// Removes the handle from the registry. In-flight calls retain their Arc
 /// and finish safely; subsequent calls using this handle fail.
 #[unsafe(no_mangle)]
@@ -648,7 +688,9 @@ fn read_particle_arrays<'local>(
     env.get_float_array_region(lifetimes_array, 0, &mut lifetimes)
         .map_err(|_| STATUS_JNI_ERROR)?;
 
+    let ids = allocate_particle_ids(ages.len()).map_err(|_| STATUS_ALLOCATION_FAILED)?;
     let buffer = ParticleBuffer {
+        ids,
         positions,
         velocities,
         ages,
@@ -813,7 +855,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBench
 
     let start = Instant::now();
     let active = {
-        let ParticleBuffer { positions, velocities, ages, lifetimes } = &mut buffer;
+        let ParticleBuffer { positions, velocities, ages, lifetimes, ids: _ } = &mut buffer;
         match mode {
             0 => update_particles_sequential(positions, velocities, ages, lifetimes, delta_time, gravity),
             1 => update_particles_parallel(positions, velocities, ages, lifetimes, delta_time, gravity),
@@ -1009,6 +1051,7 @@ mod tests {
     #[test]
     fn particle_buffer_spawn_batch_appends_aligned_particles() {
         let mut buffer = ParticleBuffer {
+            ids: allocate_particle_ids(1).expect("test IDs"),
             positions: vec![1.0, 2.0, 3.0],
             velocities: vec![4.0, 5.0, 6.0],
             ages: vec![0.5],
@@ -1020,6 +1063,8 @@ mod tests {
             &[2.0, 3.0],
         ).expect("spawn should succeed");
         assert_eq!(buffer.len(), 3);
+        assert_eq!(buffer.ids.len(), 3);
+        assert!(buffer.ids[0] > 0 && buffer.ids[1] > buffer.ids[0] && buffer.ids[2] > buffer.ids[1]);
         assert_eq!(&buffer.ages[1..], &[0.0, 0.0]);
         assert_eq!(&buffer.positions[3..], &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
     }
@@ -1027,6 +1072,7 @@ mod tests {
     #[test]
     fn particle_buffer_spawn_rejects_invalid_batch_without_mutation() {
         let mut buffer = ParticleBuffer {
+            ids: allocate_particle_ids(0).expect("test IDs"),
             positions: vec![], velocities: vec![], ages: vec![], lifetimes: vec![],
         };
         assert!(buffer.spawn_batch(&[1.0, 2.0], &[0.0, 0.0, 0.0], &[1.0]).is_err());
@@ -1037,17 +1083,20 @@ mod tests {
     #[test]
     fn particle_buffer_update_compacts_expired_particles_and_reuses_capacity() {
         let mut buffer = ParticleBuffer {
+            ids: allocate_particle_ids(3).expect("test IDs"),
             positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
             velocities: vec![0.0; 9],
             ages: vec![0.0, 0.9, 0.0],
             lifetimes: vec![10.0, 1.0, 10.0],
         };
         buffer.ensure_capacity(16).unwrap();
+        let expected_survivors = vec![buffer.ids[0], buffer.ids[2]];
         let capacity = buffer.capacity();
         assert_eq!(buffer.update(0.2, 0.0), 2);
         assert_eq!(buffer.len(), 2);
         assert_eq!(buffer.positions, vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
         assert_eq!(buffer.lifetimes, vec![10.0, 10.0]);
+        assert_eq!(buffer.ids, expected_survivors);
         assert_eq!(buffer.capacity(), capacity);
 
         buffer.spawn_batch(&[3.0, 0.0, 0.0], &[0.0; 3], &[5.0]).unwrap();
@@ -1059,6 +1108,7 @@ mod tests {
     fn runtime_state_refuses_buffer_registration_when_stopped() {
         let mut state = RuntimeState::new();
         let buffer = ParticleBuffer {
+            ids: allocate_particle_ids(0).expect("test IDs"),
             positions: vec![],
             velocities: vec![],
             ages: vec![],
@@ -1071,6 +1121,7 @@ mod tests {
     #[test]
     fn particle_buffer_capacity_grows_without_changing_particle_count_or_data() {
         let mut buffer = ParticleBuffer {
+            ids: allocate_particle_ids(1).expect("test IDs"),
             positions: vec![1.0, 2.0, 3.0],
             velocities: vec![4.0, 5.0, 6.0],
             ages: vec![0.25],
@@ -1089,6 +1140,7 @@ mod tests {
     #[test]
     fn replacing_particle_data_retains_reserved_capacity() {
         let mut buffer = ParticleBuffer {
+            ids: allocate_particle_ids(10).expect("test IDs"),
             positions: vec![0.0; 30],
             velocities: vec![1.0; 30],
             ages: vec![0.0; 10],
@@ -1098,6 +1150,7 @@ mod tests {
         let reserved = buffer.capacity();
 
         let replacement = ParticleBuffer {
+            ids: allocate_particle_ids(1).expect("test IDs"),
             positions: vec![2.0, 3.0, 4.0],
             velocities: vec![5.0, 6.0, 7.0],
             ages: vec![0.5],
@@ -1114,6 +1167,7 @@ mod tests {
     #[test]
     fn native_buffer_registry_round_trip() {
         let buffer = ParticleBuffer {
+            ids: allocate_particle_ids(1).expect("test IDs"),
             positions: vec![0.0, 0.0, 0.0],
             velocities: vec![1.0, 2.0, 3.0],
             ages: vec![0.0],
