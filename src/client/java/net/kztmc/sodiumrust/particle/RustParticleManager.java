@@ -10,10 +10,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Maintains the Java Particle instances corresponding to stable Rust particle IDs.
- *
- * All methods are intended to be called on the Minecraft client thread.
- * The caller inserts registered particles into Minecraft's ParticleEngine.
+ * Maintains Java render objects corresponding to stable Rust particle IDs.
+ * All methods are intended to run on the Minecraft client thread.
  */
 public final class RustParticleManager {
     private final Map<Long, RustManagedParticle> particlesById = new LinkedHashMap<>();
@@ -22,18 +20,14 @@ public final class RustParticleManager {
     private float[] positions = new float[0];
     private float[] velocities = new float[0];
     private float[] ages = new float[0];
+    private long lastRustComputeNanos;
+    private long lastSyncNanos;
 
-    /**
-     * Associates Java render objects with the exact IDs returned by
-     * ParticleBuffer.spawnBatchAndGetIds().
-     */
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
         if (spawnedIds == null || spawned == null || spawnedIds.length != spawned.size()) {
             throw new IllegalArgumentException("Spawned IDs and particles must have matching lengths.");
         }
-        if (spawned.isEmpty()) {
-            return;
-        }
+        if (spawned.isEmpty()) return;
 
         Set<Long> uniqueIds = new HashSet<>();
         for (int i = 0; i < spawnedIds.length; i++) {
@@ -46,26 +40,29 @@ public final class RustParticleManager {
                 throw new IllegalStateException("Rust particle ID is already registered: " + id);
             }
         }
-
         for (int i = 0; i < spawnedIds.length; i++) {
             particlesById.put(spawnedIds[i], spawned.get(i));
         }
     }
 
     /**
-     * Advances the native simulation once, downloads one compacted snapshot,
-     * updates registered Java particles by stable ID, and removes expired ones.
+     * Measures Rust's in-buffer update independently from JNI downloads and
+     * Java-side object synchronization.
      *
      * @return number of active particles in the native buffer
      */
     public int updateAndSync(ParticleBuffer buffer, float deltaTime, float gravity) {
-        if (buffer == null) {
-            throw new IllegalArgumentException("Particle buffer must not be null.");
+        if (buffer == null) throw new IllegalArgumentException("Particle buffer must not be null.");
+
+        long[] computeResult = buffer.benchmarkUpdate(deltaTime, gravity);
+        if (computeResult == null || computeResult.length < 2 || computeResult[0] < 0L || computeResult[1] < 0L) {
+            throw new IllegalStateException("Rust particle compute benchmark failed.");
         }
+        lastRustComputeNanos = computeResult[0];
+        int count = Math.toIntExact(computeResult[1]);
 
-        int count = buffer.update(deltaTime, gravity);
+        long syncStart = System.nanoTime();
         ensureScratchCapacity(count);
-
         buffer.download(positions, velocities, ages);
         buffer.downloadParticleIds(ids);
 
@@ -73,20 +70,13 @@ public final class RustParticleManager {
         for (int i = 0; i < count; i++) {
             long id = ids[i];
             activeIds.add(id);
-
             RustManagedParticle particle = particlesById.get(id);
-            if (particle == null) {
-                continue;
-            }
+            if (particle == null) continue;
 
             int offset = i * 3;
             particle.applyRustState(
-                    positions[offset],
-                    positions[offset + 1],
-                    positions[offset + 2],
-                    velocities[offset],
-                    velocities[offset + 1],
-                    velocities[offset + 2],
+                    positions[offset], positions[offset + 1], positions[offset + 2],
+                    velocities[offset], velocities[offset + 1], velocities[offset + 2],
                     ages[i]
             );
         }
@@ -99,21 +89,19 @@ public final class RustParticleManager {
                 iterator.remove();
             }
         }
-
+        lastSyncNanos = System.nanoTime() - syncStart;
         return count;
     }
 
-    /** Removes all tracked Java particles and releases their ID associations. */
+    public long lastRustComputeNanos() { return lastRustComputeNanos; }
+    public long lastSyncNanos() { return lastSyncNanos; }
+
     public void clear() {
-        for (RustManagedParticle particle : particlesById.values()) {
-            particle.remove();
-        }
+        for (RustManagedParticle particle : particlesById.values()) particle.remove();
         particlesById.clear();
     }
 
-    public int trackedParticleCount() {
-        return particlesById.size();
-    }
+    public int trackedParticleCount() { return particlesById.size(); }
 
     private void ensureScratchCapacity(int count) {
         if (ids.length < count) {
@@ -123,14 +111,11 @@ public final class RustParticleManager {
             velocities = new float[Math.multiplyExact(count, 3)];
             return;
         }
-
         int vectorLength = Math.multiplyExact(count, 3);
         if (positions.length < vectorLength) {
             positions = new float[vectorLength];
             velocities = new float[vectorLength];
         }
-        if (ages.length < count) {
-            ages = new float[count];
-        }
+        if (ages.length < count) ages = new float[count];
     }
 }
