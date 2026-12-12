@@ -33,9 +33,6 @@ public final class RustParticleClientRuntime {
     private static long mapLookupNanos;
     private static long markSeenNanos;
     private static long stateApplyNanos;
-    private static long positionApplyNanos;
-    private static long velocityApplyNanos;
-    private static long ageApplyNanos;
     private static int syncSamples;
 
     private RustParticleClientRuntime() {}
@@ -141,16 +138,13 @@ public final class RustParticleClientRuntime {
         mapLookupNanos += MANAGER.lastMapLookupNanos();
         markSeenNanos += MANAGER.lastMarkSeenNanos();
         stateApplyNanos += MANAGER.lastStateApplyNanos();
-        positionApplyNanos += MANAGER.lastPositionApplyNanos();
-        velocityApplyNanos += MANAGER.lastVelocityApplyNanos();
-        ageApplyNanos += MANAGER.lastAgeApplyNanos();
         syncSamples++;
 
         if (syncSamples >= 20) {
             double avgComputeMs = rustComputeNanos / (double) syncSamples / 1_000_000.0;
             double avgSyncMs = javaSyncNanos / (double) syncSamples / 1_000_000.0;
             SodiumRustClient.LOGGER.info(
-                    "Rust particle benchmark: active={}, tracked={}, rustComputeAvg={} ms, rustComputeMax={} ms, javaSyncAvg={} ms, javaSyncMax={} ms, snapshotAvg={} ms, snapshotMax={} ms, objectApplyAvg={} ms, objectApplyMax={} ms, mapLookupAvg={} ms, markSeenAvg={} ms, stateApplyAvg={} ms, positionApplyAvg={} ms, velocityApplyAvg={} ms, ageApplyAvg={} ms, reconcileAvg={} ms, reconcileMax={} ms, samples={}",
+                    "Rust particle benchmark: active={}, tracked={}, rustComputeAvg={} ms, rustComputeMax={} ms, javaSyncAvg={} ms, javaSyncMax={} ms, snapshotAvg={} ms, snapshotMax={} ms, objectApplyAvg={} ms, objectApplyMax={} ms, mapLookupAvg={} ms, markSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, reconcileMax={} ms, samples={}",
                     activeCount, MANAGER.trackedParticleCount(),
                     formatMs(avgComputeMs), formatMs(maxRustComputeNanos / 1_000_000.0),
                     formatMs(avgSyncMs), formatMs(maxJavaSyncNanos / 1_000_000.0),
@@ -159,9 +153,6 @@ public final class RustParticleClientRuntime {
                     formatMs(mapLookupNanos / (double) syncSamples / 1_000_000.0),
                     formatMs(markSeenNanos / (double) syncSamples / 1_000_000.0),
                     formatMs(stateApplyNanos / (double) syncSamples / 1_000_000.0),
-                    formatMs(positionApplyNanos / (double) syncSamples / 1_000_000.0),
-                    formatMs(velocityApplyNanos / (double) syncSamples / 1_000_000.0),
-                    formatMs(ageApplyNanos / (double) syncSamples / 1_000_000.0),
                     formatMs(reconcileNanos / (double) syncSamples / 1_000_000.0), formatMs(maxReconcileNanos / 1_000_000.0), syncSamples
             );
             resetMetrics();
@@ -186,9 +177,6 @@ public final class RustParticleClientRuntime {
         mapLookupNanos = 0L;
         markSeenNanos = 0L;
         stateApplyNanos = 0L;
-        positionApplyNanos = 0L;
-        velocityApplyNanos = 0L;
-        ageApplyNanos = 0L;
         syncSamples = 0;
     }
 
