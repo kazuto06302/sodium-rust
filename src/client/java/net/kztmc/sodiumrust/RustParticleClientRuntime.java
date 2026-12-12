@@ -75,7 +75,7 @@ public final class RustParticleClientRuntime {
     }
 
     private static void spawnDemoParticle(Minecraft client, Player player) {
-        final int batchSize = 256;
+        final int batchSize = 1_024;
 
         // Spawn clearly in front of the player. Spawning at the player's
         // position puts the quads inside the player model in first-person view.
