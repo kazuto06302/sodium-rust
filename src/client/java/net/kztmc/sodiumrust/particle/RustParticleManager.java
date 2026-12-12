@@ -12,9 +12,8 @@ import java.util.Set;
 /**
  * Maintains the Java Particle instances corresponding to stable Rust particle IDs.
  *
- * All methods are intended to be called on the Minecraft client thread. This
- * class does not insert particles into ParticleEngine yet; that is the next
- * integration step.
+ * All methods are intended to be called on the Minecraft client thread.
+ * The caller inserts registered particles into Minecraft's ParticleEngine.
  */
 public final class RustParticleManager {
     private final Map<Long, RustManagedParticle> particlesById = new LinkedHashMap<>();
