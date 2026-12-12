@@ -239,7 +239,6 @@ public final class RustParticleManager {
                 formatMs(profileReconcileMax / 1_000_000.0),
                 formatMs(profileObjectApplyMax / 1_000_000.0),
                 formatMs(profileSyncMax / 1_000_000.0),
-                profileStateApplySamples,
                 profileTicks
         );
         resetDetailedProfile();
