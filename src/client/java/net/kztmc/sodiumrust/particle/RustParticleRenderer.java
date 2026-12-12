@@ -6,31 +6,36 @@ import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
 import net.kztmc.sodiumrust.RustParticleClientRuntime;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 /**
- * Opt-in proof of concept for rendering Rust-owned particle positions without
- * creating or synchronizing Minecraft Particle objects.
+ * Opt-in renderer for Rust-owned particles.
  *
- * This first renderer deliberately uses Minecraft's built-in debug filled-box
- * pipeline and solid-color quads. Textured particle-atlas rendering is a later
- * step; this isolates the render-pass integration and bulk geometry path first.
+ * Geometry is built from a compact native snapshot and submitted through
+ * Minecraft's standard translucent particle pipeline and particle atlas.
  */
 public final class RustParticleRenderer {
-    private static final RenderPipeline PIPELINE = RenderPipelines.DEBUG_FILLED_BOX;
+    private static final RenderPipeline PIPELINE = RenderPipelines.TRANSLUCENT_PARTICLE;
+    private static final Identifier TEST_SPRITE_ID = Identifier.withDefaultNamespace("glitter_0");
+
     private static StagedVertexBuffer stagedBuffer;
 
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -71,17 +76,14 @@ public final class RustParticleRenderer {
 
     private static void prepare(LevelTerrainRenderContext context) {
         pendingDraw = null;
-        if (stagedBuffer == null) {
-            return;
-        }
-        if (extractedCount <= 0) {
+        if (stagedBuffer == null || extractedCount <= 0) {
             return;
         }
 
         RenderPipeline pipeline = PIPELINE;
         VertexFormat format = pipeline.getVertexFormatBinding(0);
         if (format == null) {
-            throw new IllegalStateException("Debug particle pipeline has no vertex format binding.");
+            throw new IllegalStateException("Translucent particle pipeline has no vertex format binding.");
         }
 
         PrimitiveTopology topology = pipeline.getPrimitiveTopology();
@@ -101,6 +103,14 @@ public final class RustParticleRenderer {
         camera.orientation.transform(RIGHT);
         camera.orientation.transform(UP);
 
+        TextureAtlasSprite sprite = Minecraft.getInstance().getAtlasManager()
+                .getAtlasOrThrow(TextureAtlas.LOCATION_PARTICLES)
+                .getSprite(TEST_SPRITE_ID);
+        float u0 = sprite.getU0();
+        float u1 = sprite.getU1();
+        float v0 = sprite.getV0();
+        float v1 = sprite.getV1();
+
         VertexConsumer vertices = stagedBuffer.getVertexBuilder(draw);
         float[] positions = SNAPSHOT.positions();
         float[] ages = SNAPSHOT.ages();
@@ -111,9 +121,9 @@ public final class RustParticleRenderer {
             float centerY = (float) (positions[offset + 1] - cameraPos.y);
             float centerZ = (float) (positions[offset + 2] - cameraPos.z);
 
-            float halfSize = 0.06f;
+            float halfSize = 0.12f;
             float fade = Math.max(0.15f, 1.0f - ages[i] / 60.0f);
-            float alpha = 0.85f * fade;
+            float alpha = 0.9f * fade;
 
             float rx = RIGHT.x * halfSize;
             float ry = RIGHT.y * halfSize;
@@ -124,16 +134,16 @@ public final class RustParticleRenderer {
 
             vertices.addVertex(POSITION_MATRIX,
                     centerX - rx - ux, centerY - ry - uy, centerZ - rz - uz)
-                    .setColor(0.25f, 0.78f, 1.0f, alpha);
+                    .setUv(u0, v1).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX + rx - ux, centerY + ry - uy, centerZ + rz - uz)
-                    .setColor(0.25f, 0.78f, 1.0f, alpha);
+                    .setUv(u1, v1).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX + rx + ux, centerY + ry + uy, centerZ + rz + uz)
-                    .setColor(0.25f, 0.78f, 1.0f, alpha);
+                    .setUv(u1, v0).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX - rx + ux, centerY - ry + uy, centerZ - rz + uz)
-                    .setColor(0.25f, 0.78f, 1.0f, alpha);
+                    .setUv(u0, v0).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
         }
 
         stagedBuffer.upload();
@@ -154,6 +164,11 @@ public final class RustParticleRenderer {
             return;
         }
 
+        Minecraft minecraft = Minecraft.getInstance();
+        var particleAtlas = minecraft.getAtlasManager()
+                .getAtlasOrThrow(TextureAtlas.LOCATION_PARTICLES);
+        var lightmapSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(
                 RenderSystem.getModelViewMatrixCopy(),
                 COLOR_MODULATOR,
@@ -161,10 +176,12 @@ public final class RustParticleRenderer {
                 TEXTURE_MATRIX
         );
 
-        renderPass.pushDebugGroup(() -> "Sodium-Rust experimental particle renderer");
+        renderPass.pushDebugGroup(() -> "Sodium-Rust textured particle renderer");
         renderPass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
         RenderSystem.bindDefaultUniforms(renderPass);
         renderPass.setUniform("DynamicTransforms", dynamicTransforms);
+        renderPass.setUniform("Sampler0", particleAtlas.getTextureView(), particleAtlas.getSampler());
+        renderPass.setUniform("Sampler2", minecraft.gameRenderer.lightmap(), lightmapSampler);
         renderPass.setVertexBuffer(0, info.vertexBuffer().slice());
         renderPass.setIndexBuffer(info.indexBuffer(), info.indexType());
         renderPass.drawIndexed(info.indexCount(), 1, info.firstIndex(), info.baseVertex(), 0);
