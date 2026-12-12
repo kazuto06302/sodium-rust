@@ -7,6 +7,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.kztmc.sodiumrust.compute.ParticleBuffer;
 import net.kztmc.sodiumrust.particle.JavaBenchmarkParticle;
 import net.kztmc.sodiumrust.particle.RustManagedParticle;
+import net.kztmc.sodiumrust.particle.RustParticleRenderSnapshot;
+import net.kztmc.sodiumrust.particle.RustParticleRenderer;
 import net.kztmc.sodiumrust.particle.RustParticleManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -42,7 +44,7 @@ public final class RustParticleClientRuntime {
     private static long maxJavaTickNanos;
     private static int samples;
 
-    private enum BenchmarkMode { IDLE, JAVA, RUST }
+    private enum BenchmarkMode { IDLE, JAVA, RUST, RENDER_TEST }
 
     private RustParticleClientRuntime() {}
 
@@ -70,12 +72,20 @@ public final class RustParticleClientRuntime {
                                         .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
                                                 .then(literal("vanilla").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA,
-                                                                IntegerArgumentType.getInteger(context, "particles")))
-                                                )
+                                                                IntegerArgumentType.getInteger(context, "particles"))))
                                                 .then(literal("rust").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST,
-                                                                IntegerArgumentType.getInteger(context, "particles")))
-                                                )
+                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                        )
+                                )
+                        )
+                        .then(literal("renderer")
+                                .then(literal("test")
+                                        .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
+                                                .executes(context -> startRenderTest(
+                                                        context.getSource().getClient(),
+                                                        IntegerArgumentType.getInteger(context, "particles")
+                                                ))
                                         )
                                 )
                         )
@@ -128,7 +138,18 @@ public final class RustParticleClientRuntime {
         }
         if (level == null) return;
 
-        if (benchmarkMode == BenchmarkMode.RUST && buffer != null) {
+        if (benchmarkMode == BenchmarkMode.RENDER_TEST && buffer != null) {
+            try {
+                int activeCount = buffer.update(DELTA_TIME, GRAVITY);
+                if (activeCount == 0) {
+                    benchmarkMode = BenchmarkMode.IDLE;
+                    SodiumRustClient.LOGGER.info("Rust particle renderer test completed: no active particles remain.");
+                }
+            } catch (RuntimeException error) {
+                SodiumRustClient.LOGGER.error("Rust particle renderer test failed; stopping it.", error);
+                stopBenchmark();
+            }
+        } else if (benchmarkMode == BenchmarkMode.RUST && buffer != null) {
             try {
                 int activeCount = MANAGER.updateAndSync(buffer, DELTA_TIME, GRAVITY);
                 recordRustMetrics(activeCount);
@@ -139,6 +160,47 @@ public final class RustParticleClientRuntime {
         } else if (benchmarkMode == BenchmarkMode.JAVA) {
             recordJavaMetrics();
         }
+    }
+
+    private static int startRenderTest(Minecraft client, int count) {
+        if (!SodiumRustClient.isRuntimeReady()) {
+            client.player.sendOverlayMessage(Component.literal("Sodium-Rust native runtime is not ready."));
+            return 0;
+        }
+        if (client.level == null || client.player == null) {
+            return 0;
+        }
+        if (client.level != activeLevel || buffer == null) {
+            resetForLevel(client.level);
+        }
+
+        clearBenchmarkParticles();
+        resetRustBuffer();
+        resetMetrics();
+
+        float[][] data = createBatchData(client.player, count);
+        buffer.spawnBatch(data[0], data[1], data[2]);
+        benchmarkMode = BenchmarkMode.RENDER_TEST;
+        client.player.sendOverlayMessage(Component.literal(
+                "Started experimental Rust renderer test: " + count
+                        + " particles. These are rendered as solid-color quads; use /sodiumrust benchmark stop to stop."
+        ));
+        SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
+        return 1;
+    }
+
+    public static boolean isRenderTestActive() {
+        return benchmarkMode == BenchmarkMode.RENDER_TEST && buffer != null;
+    }
+
+    public static int captureRenderSnapshot(RustParticleRenderSnapshot snapshot) {
+        if (snapshot == null) {
+            throw new IllegalArgumentException("Render snapshot must not be null.");
+        }
+        if (!isRenderTestActive()) {
+            return 0;
+        }
+        return snapshot.capture(buffer);
     }
 
     private static void spawnRustBatch(Minecraft client, Player player, int batchSize) {
