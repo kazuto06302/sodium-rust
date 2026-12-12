@@ -2,11 +2,8 @@ package net.kztmc.sodiumrust.particle;
 
 import net.kztmc.sodiumrust.compute.ParticleBuffer;
 
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -14,7 +11,7 @@ import java.util.Set;
  * All methods are intended to run on the Minecraft client thread.
  */
 public final class RustParticleManager {
-    private final Map<Long, RustManagedParticle> particlesById = new HashMap<>();
+    private final LongParticleMap particlesById = new LongParticleMap();
 
     private long[] ids = new long[0];
     private RustManagedParticle[] particleScratch = new RustManagedParticle[0];
@@ -109,12 +106,12 @@ public final class RustParticleManager {
         lastObjectApplyNanos = System.nanoTime() - applyStart;
 
         long reconcileStart = System.nanoTime();
-        Iterator<Map.Entry<Long, RustManagedParticle>> iterator = particlesById.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<Long, RustManagedParticle> entry = iterator.next();
-            if (entry.getValue().lastSeenUpdate() != currentUpdate) {
-                entry.getValue().remove();
-                iterator.remove();
+        for (int i = 0; i < particlesById.capacity(); i++) {
+            if (!particlesById.isOccupied(i)) continue;
+            RustManagedParticle particle = particlesById.valueAt(i);
+            if (particle.lastSeenUpdate() != currentUpdate) {
+                particle.remove();
+                particlesById.removeAt(i);
             }
         }
         lastReconcileNanos = System.nanoTime() - reconcileStart;
