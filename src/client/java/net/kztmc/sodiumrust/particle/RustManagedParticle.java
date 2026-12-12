@@ -50,26 +50,22 @@ public class RustManagedParticle extends SingleQuadParticle {
         return lastSeenUpdate;
     }
 
-    public final void applyRustState(
-            double nextX,
-            double nextY,
-            double nextZ,
-            float velocityX,
-            float velocityY,
-            float velocityZ,
-            float ageSeconds
-    ) {
+    final void applyRustPosition(double nextX, double nextY, double nextZ) {
         // Preserve the previous position for normal Minecraft render interpolation.
         this.xo = this.x;
         this.yo = this.y;
         this.zo = this.z;
         this.setPos(nextX, nextY, nextZ);
+    }
 
+    final void applyRustVelocity(float velocityX, float velocityY, float velocityZ) {
         // Particle velocity fields use blocks per tick; Rust stores blocks per second.
         this.xd = velocityX / 20.0;
         this.yd = velocityY / 20.0;
         this.zd = velocityZ / 20.0;
+    }
 
+    final void applyRustAge(float ageSeconds) {
         this.age = Math.max(0, Math.min(this.lifetime - 1, (int) (ageSeconds * 20.0f)));
     }
 }
