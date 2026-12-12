@@ -92,6 +92,8 @@ public final class RustParticleManager {
             if (particle != null) particle.markSeen(currentUpdate);
         }
         lastMapLookupNanos = System.nanoTime() - stageStart;
+
+        stageStart = System.nanoTime();
         for (int i = 0; i < count; i++) {
             RustManagedParticle particle = particleScratch[i];
             if (particle == null) continue;
