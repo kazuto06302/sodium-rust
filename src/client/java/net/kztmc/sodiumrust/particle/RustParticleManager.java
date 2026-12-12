@@ -17,6 +17,7 @@ public final class RustParticleManager {
     private final Map<Long, RustManagedParticle> particlesById = new LinkedHashMap<>();
 
     private long[] ids = new long[0];
+    private RustManagedParticle[] particleScratch = new RustManagedParticle[0];
     private float[] positions = new float[0];
     private float[] velocities = new float[0];
     private float[] ages = new float[0];
@@ -77,57 +78,34 @@ public final class RustParticleManager {
         long applyStart = System.nanoTime();
         long currentUpdate = nextUpdateSerial();
 
-        // Sample one particle in every 256 entries to keep profiling overhead low.
-        long sampledMapLookupNanos = 0L;
-        long sampledMarkSeenNanos = 0L;
-        long sampledStateApplyNanos = 0L;
-        int mapSamples = 0;
-        int particleSamples = 0;
-
+        // Resolve IDs in one complete pass so lookup timing is measured without
+        // multiplying a small, noisy sample by the total particle count.
+        long stageStart = System.nanoTime();
         for (int i = 0; i < count; i++) {
-            boolean sample = (i & 255) == 0;
-            long id = ids[i];
-            RustManagedParticle particle;
-            if (sample) {
-                long stageStart = System.nanoTime();
-                particle = particlesById.get(id);
-                sampledMapLookupNanos += System.nanoTime() - stageStart;
-                mapSamples++;
-            } else {
-                particle = particlesById.get(id);
-            }
+            particleScratch[i] = particlesById.get(ids[i]);
+        }
+        lastMapLookupNanos = System.nanoTime() - stageStart;
+
+        stageStart = System.nanoTime();
+        for (int i = 0; i < count; i++) {
+            RustManagedParticle particle = particleScratch[i];
+            if (particle != null) particle.markSeen(currentUpdate);
+        }
+        lastMarkSeenNanos = System.nanoTime() - stageStart;
+
+        stageStart = System.nanoTime();
+        for (int i = 0; i < count; i++) {
+            RustManagedParticle particle = particleScratch[i];
             if (particle == null) continue;
 
-            if (sample) {
-                long stageStart = System.nanoTime();
-                particle.markSeen(currentUpdate);
-                sampledMarkSeenNanos += System.nanoTime() - stageStart;
-                particleSamples++;
-            } else {
-                particle.markSeen(currentUpdate);
-            }
-
             int offset = i * 3;
-            if (sample) {
-                long stageStart = System.nanoTime();
-                particle.applyRustState(
-                        positions[offset], positions[offset + 1], positions[offset + 2],
-                        velocities[offset], velocities[offset + 1], velocities[offset + 2],
-                        ages[i]
-                );
-                sampledStateApplyNanos += System.nanoTime() - stageStart;
-            } else {
-                particle.applyRustState(
-                        positions[offset], positions[offset + 1], positions[offset + 2],
-                        velocities[offset], velocities[offset + 1], velocities[offset + 2],
-                        ages[i]
-                );
-            }
+            particle.applyRustState(
+                    positions[offset], positions[offset + 1], positions[offset + 2],
+                    velocities[offset], velocities[offset + 1], velocities[offset + 2],
+                    ages[i]
+            );
         }
-
-        lastMapLookupNanos = estimateSampledNanos(sampledMapLookupNanos, mapSamples, count);
-        lastMarkSeenNanos = estimateSampledNanos(sampledMarkSeenNanos, particleSamples, count);
-        lastStateApplyNanos = estimateSampledNanos(sampledStateApplyNanos, particleSamples, count);
+        lastStateApplyNanos = System.nanoTime() - stageStart;
         lastObjectApplyNanos = System.nanoTime() - applyStart;
 
         long reconcileStart = System.nanoTime();
@@ -170,19 +148,16 @@ public final class RustParticleManager {
         return ++updateSerial;
     }
 
-    private static long estimateSampledNanos(long sampledNanos, int sampleCount, int totalCount) {
-        if (sampleCount == 0 || totalCount == 0) return 0L;
-        return sampledNanos * totalCount / sampleCount;
-    }
-
     private void ensureScratchCapacity(int count) {
         if (ids.length < count) {
             ids = new long[count];
+            particleScratch = new RustManagedParticle[count];
             ages = new float[count];
             positions = new float[Math.multiplyExact(count, 3)];
             velocities = new float[Math.multiplyExact(count, 3)];
             return;
         }
+        if (particleScratch.length < count) particleScratch = new RustManagedParticle[count];
         int vectorLength = Math.multiplyExact(count, 3);
         if (positions.length < vectorLength) {
             positions = new float[vectorLength];
