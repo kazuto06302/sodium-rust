@@ -129,7 +129,9 @@ public final class RustParticleManager {
     public long lastStateApplyNanos() { return lastStateApplyNanos; }
 
     public void clear() {
-        for (RustManagedParticle particle : particlesById.values()) particle.remove();
+        for (int i = 0; i < particlesById.capacity(); i++) {
+            if (particlesById.isOccupied(i)) particlesById.valueAt(i).remove();
+        }
         particlesById.clear();
     }
 
@@ -137,8 +139,8 @@ public final class RustParticleManager {
 
     private long nextUpdateSerial() {
         if (updateSerial == Long.MAX_VALUE) {
-            for (RustManagedParticle particle : particlesById.values()) {
-                particle.markSeen(0L);
+            for (int i = 0; i < particlesById.capacity(); i++) {
+                if (particlesById.isOccupied(i)) particlesById.valueAt(i).markSeen(0L);
             }
             updateSerial = 0L;
         }
