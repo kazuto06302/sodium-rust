@@ -12,6 +12,14 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
  */
 public class RustManagedParticle extends SingleQuadParticle {
     private long lastSeenUpdate;
+
+    // Sample one invocation in 256 to estimate the cost of each state-write group
+    // without calling nanoTime() for every particle.
+    private static int stateProfileCounter;
+    private static long sampledPositionNanos;
+    private static long sampledVelocityNanos;
+    private static long sampledAgeNanos;
+    private static long stateProfileSamples;
     public RustManagedParticle(
             ClientLevel level,
             double x,
@@ -54,11 +62,28 @@ public class RustManagedParticle extends SingleQuadParticle {
         this.lastSeenUpdate = 0L;
     }
 
+    static long[] consumeStateApplyProfile() {
+        long[] result = {
+                sampledPositionNanos,
+                sampledVelocityNanos,
+                sampledAgeNanos,
+                stateProfileSamples
+        };
+        sampledPositionNanos = 0L;
+        sampledVelocityNanos = 0L;
+        sampledAgeNanos = 0L;
+        stateProfileSamples = 0L;
+        return result;
+    }
+
     final void applyRustState(
             double nextX, double nextY, double nextZ,
             float velocityX, float velocityY, float velocityZ,
             float ageSeconds
     ) {
+        boolean profile = (++stateProfileCounter & 255) == 0;
+        long stageStart = profile ? System.nanoTime() : 0L;
+
         // Preserve the previous position for normal Minecraft render interpolation.
         this.xo = this.x;
         this.yo = this.y;
@@ -70,11 +95,28 @@ public class RustManagedParticle extends SingleQuadParticle {
         this.y = nextY;
         this.z = nextZ;
 
+        if (profile) {
+            long now = System.nanoTime();
+            sampledPositionNanos += now - stageStart;
+            stageStart = now;
+        }
+
         // Particle velocity fields use blocks per tick; Rust stores blocks per second.
         this.xd = velocityX / 20.0;
         this.yd = velocityY / 20.0;
         this.zd = velocityZ / 20.0;
 
+        if (profile) {
+            long now = System.nanoTime();
+            sampledVelocityNanos += now - stageStart;
+            stageStart = now;
+        }
+
         this.age = Math.max(0, Math.min(this.lifetime - 1, (int) (ageSeconds * 20.0f)));
+
+        if (profile) {
+            sampledAgeNanos += System.nanoTime() - stageStart;
+            stateProfileSamples++;
+        }
     }
 }
