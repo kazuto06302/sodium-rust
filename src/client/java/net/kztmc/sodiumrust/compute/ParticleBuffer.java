@@ -249,9 +249,15 @@ public final class ParticleBuffer implements AutoCloseable {
     }
 
     /** Benchmark-only update: [compute time in ns, active particle count]. */
-    public long[] benchmarkUpdate(float deltaTime, float gravity) {
-        return NativeBridge.nativeBenchmarkParticleBufferUpdate(
+    public synchronized long[] benchmarkUpdate(float deltaTime, float gravity) {
+        long[] result = NativeBridge.nativeBenchmarkParticleBufferUpdate(
                 requireOpen(), deltaTime, gravity
         );
+        if (result == null || result.length < 2 || result[0] < 0L || result[1] < 0L
+                || result[1] > Integer.MAX_VALUE) {
+            throw new IllegalStateException("Rust particle buffer benchmark update failed.");
+        }
+        particleCount = (int) result[1];
+        return result;
     }
 }
