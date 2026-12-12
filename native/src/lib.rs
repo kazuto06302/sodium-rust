@@ -574,9 +574,11 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         Err(_) => return STATUS_JNI_ERROR,
     };
 
-    if positions_len != buffer.positions.len()
-        || velocities_len != buffer.velocities.len()
-        || ages_len != buffer.ages.len()
+    // Reusable Java scratch arrays may be larger than the active particle data.
+    // Only the active prefix is written by write_float_array below.
+    if positions_len < buffer.positions.len()
+        || velocities_len < buffer.velocities.len()
+        || ages_len < buffer.ages.len()
     {
         return STATUS_INVALID_ARGUMENT;
     }
