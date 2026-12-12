@@ -2,9 +2,9 @@ package net.kztmc.sodiumrust.particle;
 
 import net.kztmc.sodiumrust.compute.ParticleBuffer;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,7 +14,7 @@ import java.util.Set;
  * All methods are intended to run on the Minecraft client thread.
  */
 public final class RustParticleManager {
-    private final Map<Long, RustManagedParticle> particlesById = new LinkedHashMap<>();
+    private final Map<Long, RustManagedParticle> particlesById = new HashMap<>();
 
     private long[] ids = new long[0];
     private RustManagedParticle[] particleScratch = new RustManagedParticle[0];
