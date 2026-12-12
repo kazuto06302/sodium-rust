@@ -28,6 +28,8 @@ final class LongParticleMap {
     private int size;
     private long cachedSegmentKey = -1L;
     private Segment cachedSegment;
+    private long cachedPageIndex = -1L;
+    private Page cachedPage;
 
     int size() {
         return size;
@@ -41,11 +43,17 @@ final class LongParticleMap {
         if (key <= 0L) return null;
 
         long pageIndex = key >>> PAGE_SHIFT;
-        long segmentKey = pageIndex >>> SEGMENT_PAGE_SHIFT;
-        Segment segment = segmentForLookup(segmentKey);
-        if (segment == null) return null;
+        Page page;
+        if (cachedPageIndex == pageIndex) {
+            page = cachedPage;
+        } else {
+            long segmentKey = pageIndex >>> SEGMENT_PAGE_SHIFT;
+            Segment segment = segmentForLookup(segmentKey);
+            page = segment == null ? null : segment.pages[(int) (pageIndex & SEGMENT_PAGE_MASK)];
+            cachedPageIndex = pageIndex;
+            cachedPage = page;
+        }
 
-        Page page = segment.pages[(int) (pageIndex & SEGMENT_PAGE_MASK)];
         return page == null ? null : page.values[(int) (key & PAGE_MASK)];
     }
 
@@ -78,6 +86,9 @@ final class LongParticleMap {
             page.activeIndex = activePages.size();
             activePages.add(page);
         }
+
+        cachedPageIndex = pageIndex;
+        cachedPage = page;
 
         RustManagedParticle existing = page.values[particleIndex];
         if (existing != null) {
@@ -112,6 +123,11 @@ final class LongParticleMap {
 
         if (page.size != 0) return;
 
+        if (cachedPage == page) {
+            cachedPageIndex = -1L;
+            cachedPage = null;
+        }
+
         Segment segment = segments.get(page.segmentKey);
         if (segment != null && segment.pages[page.segmentPageIndex] == page) {
             segment.pages[page.segmentPageIndex] = null;
@@ -139,6 +155,8 @@ final class LongParticleMap {
         size = 0;
         cachedSegmentKey = -1L;
         cachedSegment = null;
+        cachedPageIndex = -1L;
+        cachedPage = null;
     }
 
     private Segment segmentForLookup(long segmentKey) {
