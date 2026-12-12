@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
  * RustParticleManager synchronizes its state once per batch instead.
  */
 public class RustManagedParticle extends SingleQuadParticle {
+    private long lastSeenUpdate;
     public RustManagedParticle(
             ClientLevel level,
             double x,
@@ -39,6 +40,14 @@ public class RustManagedParticle extends SingleQuadParticle {
     @Override
     public void tick() {
         // Intentionally empty. RustParticleManager owns simulation updates.
+    }
+
+    final void markSeen(long updateSerial) {
+        this.lastSeenUpdate = updateSerial;
+    }
+
+    final long lastSeenUpdate() {
+        return lastSeenUpdate;
     }
 
     public final void applyRustState(
