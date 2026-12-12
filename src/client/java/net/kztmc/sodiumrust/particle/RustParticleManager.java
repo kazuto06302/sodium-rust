@@ -31,9 +31,9 @@ public final class RustParticleManager {
     // Aggregate detailed stage timings over 20 client ticks to reduce noise.
     private static final int PROFILE_WINDOW_TICKS = 20;
     private int profileTicks;
-    private long profileSnapshotSum, profileMapLookupMarkSeenSum;
+    private long profileSnapshotSum, profileMapLookupAndMarkSeenSum;
     private long profileStateApplySum, profileReconcileSum, profileSyncSum, profileObjectApplySum;
-    private long profileSnapshotMax, profileMapLookupMarkSeenMax;
+    private long profileSnapshotMax, profileMapLookupAndMarkSeenMax;
     private long profileStateApplyMax, profileReconcileMax, profileSyncMax, profileObjectApplyMax;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
