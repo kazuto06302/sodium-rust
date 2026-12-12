@@ -184,7 +184,7 @@ public final class RustParticleClientRuntime {
         benchmarkMode = BenchmarkMode.RENDER_TEST;
         client.player.sendOverlayMessage(Component.literal(
                 "Started experimental Rust renderer test: " + count
-                        + " particles. These are rendered as solid-color quads; use /sodiumrust benchmark stop to stop."
+                        + " particles. These are rendered with the Minecraft particle atlas; use /sodiumrust benchmark stop to stop."
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
         return 1;
