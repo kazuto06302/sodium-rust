@@ -81,6 +81,9 @@ public final class NativeBridge {
             float[] agesOut
     );
 
+    /** Downloads stable particle IDs in the same order as the particle data arrays. */
+    public static native int nativeDownloadParticleIds(long handle, long[] idsOut);
+
     public static native int nativeDestroyParticleBuffer(long handle);
 
     public static native long[] nativeBenchmarkParticleBufferUpdate(
