@@ -36,6 +36,17 @@ Move Rust-managed particles off Minecraft's per-particle `Particle` object path 
 
 ### Stage 2 — Renderer prototype
 
+- [x] Add an opt-in render test that simulates particles in Rust without creating Minecraft `Particle` instances.
+- [x] Extract the Rust position/age snapshot during `LevelExtractionEvents.END_EXTRACTION`.
+- [x] Build camera-facing quads into a reusable `StagedVertexBuffer`.
+- [x] Submit the test geometry after the classic translucent-terrain group through Minecraft's built-in `RenderPipelines.DEBUG_FILLED_BOX` pipeline.
+- [x] Keep the existing ParticleEngine-backed benchmark path unchanged.
+- [ ] Replace the solid-color debug quads with textured particle-atlas quads using the standard translucent particle pipeline.
+- [ ] Validate the pass hook under Sodium and Iris, including OIT paths.
+
+The current prototype is intentionally a render-path smoke test, not yet a visual replacement for Minecraft particles. Run `/sodiumrust renderer test <count>` (1–100,000) to spawn cyan camera-facing quads driven directly by the Rust buffer. Stop it with `/sodiumrust benchmark stop`. The normal `/sodiumrust benchmark rust` and `vanilla` commands continue to exercise the existing ParticleEngine paths.
+
+
 - Add an opt-in experimental renderer alongside the existing path.
 - Use Minecraft's standard RenderPipeline and standard buffer submission APIs; do not create a private shader or framebuffer.
 - Keep render-state setup and teardown within Minecraft's supported render lifecycle.
