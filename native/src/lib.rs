@@ -650,6 +650,47 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     STATUS_SUCCESS
 }
 
+/// Copies only render-relevant particle state into Java-owned reusable arrays.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownloadParticleRenderSnapshot<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+    positions_out: JFloatArray<'local>,
+    ages_out: JFloatArray<'local>,
+) -> jint {
+    if !is_initialized() {
+        return STATUS_NOT_INITIALIZED;
+    }
+
+    let shared = match get_buffer(handle) {
+        Ok(buffer) => buffer,
+        Err(status) => return status,
+    };
+    let buffer = lock_unpoisoned(&shared);
+
+    let positions_len = match env.get_array_length(&positions_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
+    let ages_len = match env.get_array_length(&ages_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
+
+    if positions_len < buffer.positions.len() || ages_len < buffer.ages.len() {
+        return STATUS_INVALID_ARGUMENT;
+    }
+
+    if write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
+        || write_float_array(&mut env, &ages_out, &buffer.ages).is_err()
+    {
+        return STATUS_JNI_ERROR;
+    }
+
+    STATUS_SUCCESS
+}
+
 /// Copies stable particle IDs into a Java-owned output array.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownloadParticleIds<'local>(
