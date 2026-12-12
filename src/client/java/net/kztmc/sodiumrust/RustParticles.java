@@ -18,6 +18,10 @@ public final class RustParticles {
     private RustParticles() {
     }
 
+    public static void initialize() {
+        // Loading this class registers TYPE during common initialization.
+    }
+
     public static void registerProvider() {
         ParticleProviderRegistry.getInstance().register(TYPE, sprites ->
                 (options, level, x, y, z, velocityX, velocityY, velocityZ, random) ->
