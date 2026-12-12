@@ -110,3 +110,19 @@ Collected on 2026-12-12 after replacing the per-tick `HashSet<Long>` with per-pa
 2. Re-measure Java sync time at 10,000 particles.
 3. Add the planned configurable settings system (particle limits, parallel threshold, gravity, lifetime, size/color, spawn rate and benchmark/debug logging).
 4. Prototype dedicated GPU batch rendering and compare frame time against vanilla ParticleEngine.
+
+
+### Additional repeat session — 10,000 particles
+
+A second session was collected on 2026-12-12 with the same HashSet-free implementation. Each row represents 20 client ticks.
+
+| Run | Rust compute avg (ms) | Rust compute max (ms) | Java sync avg (ms) | Java sync max (ms) | Samples |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.0831 | 0.1666 | 2.8741 | 36.2461 | 20 |
+| 2 | 0.0839 | 0.1524 | 1.3804 | 1.9385 | 20 |
+| 3 | 0.0741 | 0.1600 | 1.3458 | 2.5006 | 20 |
+| 4 | 0.0643 | 0.0790 | 1.0244 | 1.2659 | 20 |
+| **Mean of run averages** | **0.0764** | — | **1.6562** | — | — |
+| **Highest observed maximum** | — | **0.1666** | — | **36.2461** | — |
+
+The first run contains a large Java-sync outlier (36.2461 ms maximum), which raises the session mean. Excluding that first run, the remaining three Java-sync averages have a mean of **1.2502 ms**. This is useful as a view of steady-state behavior, but the outlier must remain in the recorded results rather than being discarded.
