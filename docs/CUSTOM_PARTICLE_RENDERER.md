@@ -1,0 +1,76 @@
+# Custom Particle Renderer Migration
+
+## Goal
+
+Move Rust-managed particles off Minecraft's per-particle `Particle` object path while retaining Minecraft's standard rendering pipeline. The custom renderer is experimental and must not replace the existing ParticleEngine path until parity and compatibility tests pass.
+
+## Non-goals
+
+- Do not introduce custom GLSL programs or a private framebuffer.
+- Do not call OpenGL directly.
+- Do not depend on Sodium or Iris internals in the first implementation.
+- Do not remove the existing vanilla-backed renderer or benchmark path during the prototype.
+- Do not claim Iris compatibility merely because a Minecraft RenderPipeline is used.
+
+## Target architecture
+
+1. Rust owns simulation state: position, velocity, age, lifetime, and stable particle ID.
+2. Rust exposes a compact render snapshot in a reusable native-to-Java transfer buffer.
+3. Java uploads or copies the snapshot into a reusable GPU-facing vertex buffer in camera-relative coordinates.
+4. The renderer submits geometry through Minecraft's public/standard RenderPipeline and the appropriate translucent particle render phase.
+5. The normal Minecraft/Iris/Sodium frame lifecycle remains responsible for pipeline selection, shader-pack integration, and GPU state management wherever the public API permits.
+
+## Migration stages
+
+### Stage 0 — Baseline and contracts
+
+- Preserve the current ParticleEngine implementation.
+- Keep simulation benchmarks separate from render benchmarks.
+- Record the supported Minecraft/Fabric/Sodium versions and the current vertex/pipeline API before implementing renderer hooks.
+
+### Stage 1 — Render-data extraction
+
+- Define the exact vertex attributes required by the current particle appearance: camera-facing quad, UV, color/alpha, light, and any required overlay data.
+- Add a reusable snapshot path without allocating per-particle Java objects.
+- Verify snapshot ordering, expired-particle removal, and camera-relative precision.
+
+### Stage 2 — Renderer prototype
+
+- Add an opt-in experimental renderer alongside the existing path.
+- Use Minecraft's standard RenderPipeline and standard buffer submission APIs; do not create a private shader or framebuffer.
+- Keep render-state setup and teardown within Minecraft's supported render lifecycle.
+- Render a small fixed batch first, then scale to 10k and 100k.
+
+### Stage 3 — Compatibility validation
+
+Test at minimum:
+- Vanilla renderer with no shader mod.
+- Sodium without Iris.
+- Iris with a built-in/default shader configuration.
+- Iris with representative shader packs, including translucent particles and depth/fog effects.
+- Resource reload, world change, pause/resume, and window resize.
+- Other particle mods where practical.
+
+If the standard pipeline does not expose a stable extension point for Iris, keep the custom renderer disabled when Iris is present rather than silently rendering outside the shader-pack pipeline.
+
+### Stage 4 — Performance validation and migration
+
+Measure separately:
+- Rust simulation CPU time.
+- Native snapshot transfer time.
+- Java vertex packing/upload time.
+- Renderer submission CPU time.
+- GPU/frame time and FPS in a controlled scene.
+
+Only make the custom renderer the default after visual parity, compatibility, and end-to-end performance are demonstrated. Keep a fallback to the ParticleEngine path.
+
+## Important correctness constraints
+
+- Preserve the current vanilla path as a fallback.
+- Avoid per-particle allocations in the render loop.
+- Use camera-relative positions to avoid float precision loss at large world coordinates.
+- Preserve translucency ordering where required; batching all particles into one buffer can change blending results.
+- Respect the camera's interpolated position and frame partial tick.
+- Rebuild or invalidate GPU resources on device/resource reload and close them on client shutdown.
+- Do not access GPU resources from the Rust simulation thread; the current simulation and render integration remain client-thread coordinated until explicit thread ownership is designed.
+- Iris compatibility must be verified in-game. Standard RenderPipeline usage is a strategy, not a guarantee.
