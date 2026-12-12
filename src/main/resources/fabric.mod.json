@@ -25,5 +25,8 @@
   },
   "suggests": {
     "sodium": ">=0.9.4"
-  }
+  },
+  "mixins": [
+    "sodium-rust.mixins.json"
+  ]
 }
