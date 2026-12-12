@@ -82,3 +82,31 @@ Collected on 2026-12-12 with the separated benchmark implementation. Each row re
 1. Collect separated compute and Java synchronization measurements at 10,000 particles.
 2. Record FPS/frame time under the same view.
 3. If rendering dominates, prototype a dedicated batched renderer rather than creating one vanilla Particle object per particle.
+
+
+## After removing per-tick active-ID HashSet — 10,000 particles
+
+Collected on 2026-12-12 after replacing the per-tick `HashSet<Long>` with per-particle update markers. Each row represents 20 client ticks.
+
+| Run | Rust compute avg (ms) | Rust compute max (ms) | Java sync avg (ms) | Java sync max (ms) | Samples |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.0882 | 0.1312 | 1.4356 | 2.0357 | 20 |
+| 2 | 0.0773 | 0.1339 | 1.3924 | 1.9787 | 20 |
+| 3 | 0.0709 | 0.2292 | 1.1208 | 1.5194 | 20 |
+| 4 | 0.0691 | 0.0846 | 1.2891 | 1.7630 | 20 |
+| **Mean of run averages** | **0.0764** | — | **1.3095** | — | — |
+| **Highest observed maximum** | — | **0.2292** | — | **2.0357** | — |
+
+### Interpretation
+
+- Java sync average decreased from the previous separated baseline of 2.1790 ms to 1.3095 ms, an improvement of approximately 39.9%.
+- Rust compute remains very low at approximately 0.0764 ms on average.
+- The result supports removing the per-tick active-ID HashSet as a useful optimization. The remaining Java sync cost still includes two JNI download calls, map lookups, particle state updates and expiry reconciliation.
+- No FPS/frame-time data was supplied; rendering performance remains unmeasured.
+
+## Updated next steps
+
+1. Reduce JNI download calls by retrieving particle state and stable IDs in one native call.
+2. Re-measure Java sync time at 10,000 particles.
+3. Add the planned configurable settings system (particle limits, parallel threshold, gravity, lifetime, size/color, spawn rate and benchmark/debug logging).
+4. Prototype dedicated GPU batch rendering and compare frame time against vanilla ParticleEngine.
