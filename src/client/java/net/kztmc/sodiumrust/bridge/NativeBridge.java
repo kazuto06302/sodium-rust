@@ -100,7 +100,8 @@ public final class NativeBridge {
     public static native int nativeDownloadParticleRenderSnapshot(
             long handle,
             float[] positionsOut,
-            float[] agesOut
+            float[] agesOut,
+            float[] lifetimesOut
     );
 
     /** Downloads stable particle IDs in the same order as the particle data arrays. */
