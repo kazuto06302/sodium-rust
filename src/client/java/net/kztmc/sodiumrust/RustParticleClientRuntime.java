@@ -1,46 +1,118 @@
 package net.kztmc.sodiumrust;
 
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.kztmc.sodiumrust.compute.ParticleBuffer;
+import net.kztmc.sodiumrust.particle.JavaBenchmarkParticle;
 import net.kztmc.sodiumrust.particle.RustManagedParticle;
 import net.kztmc.sodiumrust.particle.RustParticleManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.argument;
+import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.literal;
+
 public final class RustParticleClientRuntime {
+    private static final int DEFAULT_BATCH_SIZE = 10_000;
+    private static final int DEFAULT_SAMPLE_TICKS = 20;
+    private static final float DELTA_TIME = 1.0f / 20.0f;
+    private static final float GRAVITY = 9.81f;
+
     private static final RustParticleManager MANAGER = new RustParticleManager();
+    private static final List<Particle> javaBenchmarkParticles = new ArrayList<>();
+
     private static ClientLevel activeLevel;
     private static ParticleBuffer buffer;
-    private static boolean demoParticleSpawned;
+    private static BenchmarkMode benchmarkMode = BenchmarkMode.IDLE;
     private static long rustComputeNanos;
+    private static long rustSyncNanos;
+    private static long javaTickNanos;
     private static long maxRustComputeNanos;
-    private static long javaSyncNanos;
-    private static long maxJavaSyncNanos;
-    private static long snapshotDownloadNanos;
-    private static long maxSnapshotDownloadNanos;
-    private static long objectApplyNanos;
-    private static long maxObjectApplyNanos;
-    private static long reconcileNanos;
-    private static long maxReconcileNanos;
-    private static long mapLookupNanos;
-    private static long markSeenNanos;
-    private static long stateApplyNanos;
-    private static int syncSamples;
+    private static long maxRustSyncNanos;
+    private static long maxJavaTickNanos;
+    private static int samples;
+
+    private enum BenchmarkMode { IDLE, JAVA, RUST }
 
     private RustParticleClientRuntime() {}
 
     public static void initialize() {
         RustParticleProviders.register();
+        registerCommands();
         ClientTickEvents.END_CLIENT_TICK.register(RustParticleClientRuntime::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> release());
+    }
+
+    private static void registerCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                dispatcher.register(literal("sodiumrust")
+                        .then(literal("benchmark")
+                                .then(literal("vanilla").executes(context ->
+                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA, DEFAULT_BATCH_SIZE)))
+                                .then(literal("rust").executes(context ->
+                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST, DEFAULT_BATCH_SIZE)))
+                                .then(literal("stop").executes(context -> {
+                                    stopBenchmark();
+                                    context.getSource().sendFeedback(Component.literal("Sodium-Rust benchmark stopped."));
+                                    return 1;
+                                }))
+                                .then(literal("count")
+                                        .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
+                                                .then(literal("vanilla").executes(context ->
+                                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA,
+                                                                IntegerArgumentType.getInteger(context, "particles")))
+                                                )
+                                                .then(literal("rust").executes(context ->
+                                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST,
+                                                                IntegerArgumentType.getInteger(context, "particles")))
+                                                )
+                                        )
+                                )
+                        )
+                )
+        );
+    }
+
+    private static int startBenchmark(Minecraft client, BenchmarkMode mode, int count) {
+        if (!SodiumRustClient.isRuntimeReady()) {
+            client.player.displayClientMessage(Component.literal("Sodium-Rust native runtime is not ready."), false);
+            return 0;
+        }
+        if (client.level == null || client.player == null) {
+            client.player.displayClientMessage(Component.literal("Join a world before starting the particle benchmark."), false);
+            return 0;
+        }
+        if (client.level != activeLevel || buffer == null) {
+            resetForLevel(client.level);
+        }
+
+        clearBenchmarkParticles();
+        resetRustBuffer();
+        resetMetrics();
+        benchmarkMode = mode;
+
+        if (mode == BenchmarkMode.RUST) {
+            spawnRustBatch(client, client.player, count);
+            client.player.displayClientMessage(Component.literal(
+                    "Started Rust particle benchmark: " + count + " particles. Check the game log after each 20-tick sample."
+            ), false);
+        } else {
+            spawnJavaBatch(client, client.player, count);
+            client.player.displayClientMessage(Component.literal(
+                    "Started Java/ParticleEngine baseline: " + count + " particles. Check the game log after each 20-tick sample."
+            ), false);
+        }
+        return 1;
     }
 
     private static void tick(Minecraft client) {
@@ -48,60 +120,46 @@ public final class RustParticleClientRuntime {
 
         ClientLevel level = client.level;
         if (level != activeLevel) {
-            release();
+            releaseWorldResources();
             activeLevel = level;
             if (level == null) return;
-            buffer = ParticleBuffer.create(new float[0], new float[0], new float[0], new float[0]);
-            demoParticleSpawned = false;
+            buffer = createEmptyBuffer();
             resetMetrics();
-            SodiumRustClient.LOGGER.info("Rust particle simulation attached to the current client world.");
+            SodiumRustClient.LOGGER.info("Rust particle benchmark runtime attached to the current client world.");
         }
-        if (level == null || buffer == null) return;
+        if (level == null) return;
 
-        if (!demoParticleSpawned && client.player != null) spawnDemoParticle(client, client.player);
-
-        try {
-            int activeCount = MANAGER.updateAndSync(buffer, 1.0f / 20.0f, 9.81f);
-            recordMetrics(activeCount);
-        } catch (RuntimeException error) {
-            SodiumRustClient.LOGGER.error("Rust particle simulation failed; disabling it for this world.", error);
-            release();
+        if (benchmarkMode == BenchmarkMode.RUST && buffer != null) {
+            try {
+                int activeCount = MANAGER.updateAndSync(buffer, DELTA_TIME, GRAVITY);
+                recordRustMetrics(activeCount);
+            } catch (RuntimeException error) {
+                SodiumRustClient.LOGGER.error("Rust particle benchmark failed; stopping the benchmark.", error);
+                stopBenchmark();
+            }
+        } else if (benchmarkMode == BenchmarkMode.JAVA) {
+            recordJavaMetrics();
         }
     }
 
-    private static void spawnDemoParticle(Minecraft client, Player player) {
-        final int batchSize = 10_000;
-        double yaw = Math.toRadians(player.getYRot());
-        float originX = (float) (player.getX() - Math.sin(yaw) * 2.0);
-        float originY = (float) (player.getY() + 1.0);
-        float originZ = (float) (player.getZ() + Math.cos(yaw) * 2.0);
-
-        float[] positions = new float[batchSize * 3];
-        float[] velocities = new float[batchSize * 3];
-        float[] lifetimes = new float[batchSize];
+    private static void spawnRustBatch(Minecraft client, Player player, int batchSize) {
+        float[][] data = createBatchData(player, batchSize);
+        float[] positions = data[0];
+        float[] velocities = data[1];
+        float[] lifetimes = data[2];
         List<RustManagedParticle> particles = new ArrayList<>(batchSize);
         SimpleParticleType type = RustParticles.TYPE;
 
         for (int i = 0; i < batchSize; i++) {
-            double angle = (Math.PI * 2.0 * i) / batchSize;
-            float speed = 1.0f + (i % 4) * 0.35f;
             int offset = i * 3;
-            positions[offset] = originX;
-            positions[offset + 1] = originY;
-            positions[offset + 2] = originZ;
-            velocities[offset] = (float) Math.cos(angle) * speed;
-            velocities[offset + 1] = 2.5f + (i % 5) * 0.35f;
-            velocities[offset + 2] = (float) Math.sin(angle) * speed;
-            lifetimes[i] = 4.0f;
-
-            Particle created = client.particleEngine.createParticle(type, originX, originY, originZ,
+            Particle created = client.particleEngine.createParticle(type,
+                    positions[offset], positions[offset + 1], positions[offset + 2],
                     velocities[offset], velocities[offset + 1], velocities[offset + 2]);
             if (created instanceof RustManagedParticle particle) particles.add(particle);
-            else SodiumRustClient.LOGGER.warn("Minecraft failed to create Rust demonstration particle {}/{}.", i + 1, batchSize);
         }
 
         if (particles.isEmpty()) {
-            demoParticleSpawned = true;
+            benchmarkMode = BenchmarkMode.IDLE;
             return;
         }
         if (particles.size() != batchSize) {
@@ -113,81 +171,158 @@ public final class RustParticleClientRuntime {
         long[] ids = buffer.spawnBatchAndGetIds(positions, velocities, lifetimes);
         MANAGER.registerSpawned(ids, particles);
         for (RustManagedParticle particle : particles) client.particleEngine.add(particle);
-        demoParticleSpawned = true;
-        SodiumRustClient.LOGGER.info("Spawned Rust-managed demonstration batch (count={}, firstId={}, lastId={}).",
+        SodiumRustClient.LOGGER.info("Started Rust particle benchmark batch: count={}, firstId={}, lastId={}.",
                 ids.length, ids[0], ids[ids.length - 1]);
     }
 
-    private static void recordMetrics(int activeCount) {
+    private static void spawnJavaBatch(Minecraft client, Player player, int batchSize) {
+        float[][] data = createBatchData(player, batchSize);
+        float[] positions = data[0];
+        float[] velocities = data[1];
+        SimpleParticleType type = RustParticles.JAVA_BENCHMARK_TYPE;
+
+        for (int i = 0; i < batchSize; i++) {
+            int offset = i * 3;
+            Particle created = client.particleEngine.createParticle(type,
+                    positions[offset], positions[offset + 1], positions[offset + 2],
+                    velocities[offset], velocities[offset + 1], velocities[offset + 2]);
+            if (created != null) {
+                javaBenchmarkParticles.add(created);
+                client.particleEngine.add(created);
+            }
+        }
+        SodiumRustClient.LOGGER.info("Started Java particle benchmark batch: requested={}, created={}.",
+                batchSize, javaBenchmarkParticles.size());
+    }
+
+    private static float[][] createBatchData(Player player, int batchSize) {
+        double yaw = Math.toRadians(player.getYRot());
+        float originX = (float) (player.getX() - Math.sin(yaw) * 2.0);
+        float originY = (float) (player.getY() + 1.0);
+        float originZ = (float) (player.getZ() + Math.cos(yaw) * 2.0);
+
+        float[] positions = new float[batchSize * 3];
+        float[] velocities = new float[batchSize * 3];
+        float[] lifetimes = new float[batchSize];
+        for (int i = 0; i < batchSize; i++) {
+            double angle = (Math.PI * 2.0 * i) / batchSize;
+            float speed = 1.0f + (i % 4) * 0.35f;
+            int offset = i * 3;
+            positions[offset] = originX;
+            positions[offset + 1] = originY;
+            positions[offset + 2] = originZ;
+            velocities[offset] = (float) Math.cos(angle) * speed;
+            velocities[offset + 1] = 2.5f + (i % 5) * 0.35f;
+            velocities[offset + 2] = (float) Math.sin(angle) * speed;
+            lifetimes[i] = 4.0f;
+        }
+        return new float[][] { positions, velocities, lifetimes };
+    }
+
+    private static void recordRustMetrics(int activeCount) {
         if (activeCount <= 0) return;
         long compute = MANAGER.lastRustComputeNanos();
         long sync = MANAGER.lastSyncNanos();
         rustComputeNanos += compute;
+        rustSyncNanos += sync;
         maxRustComputeNanos = Math.max(maxRustComputeNanos, compute);
-        javaSyncNanos += sync;
-        maxJavaSyncNanos = Math.max(maxJavaSyncNanos, sync);
-        long snapshot = MANAGER.lastSnapshotDownloadNanos();
-        long apply = MANAGER.lastObjectApplyNanos();
-        long reconcile = MANAGER.lastReconcileNanos();
-        snapshotDownloadNanos += snapshot;
-        maxSnapshotDownloadNanos = Math.max(maxSnapshotDownloadNanos, snapshot);
-        objectApplyNanos += apply;
-        maxObjectApplyNanos = Math.max(maxObjectApplyNanos, apply);
-        reconcileNanos += reconcile;
-        maxReconcileNanos = Math.max(maxReconcileNanos, reconcile);
-        mapLookupNanos += MANAGER.lastMapLookupNanos();
-        markSeenNanos += MANAGER.lastMarkSeenNanos();
-        stateApplyNanos += MANAGER.lastStateApplyNanos();
-        syncSamples++;
+        maxRustSyncNanos = Math.max(maxRustSyncNanos, sync);
+        samples++;
 
-        if (syncSamples >= 20) {
-            double avgComputeMs = rustComputeNanos / (double) syncSamples / 1_000_000.0;
-            double avgSyncMs = javaSyncNanos / (double) syncSamples / 1_000_000.0;
+        if (samples >= DEFAULT_SAMPLE_TICKS) {
             SodiumRustClient.LOGGER.info(
-                    "Rust particle benchmark: active={}, tracked={}, rustComputeAvg={} ms, rustComputeMax={} ms, javaSyncAvg={} ms, javaSyncMax={} ms, snapshotAvg={} ms, snapshotMax={} ms, objectApplyAvg={} ms, objectApplyMax={} ms, mapLookupAvg={} ms, markSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, reconcileMax={} ms, samples={}",
+                    "Particle comparison [RUST]: active={}, tracked={}, rustComputeAvg={} ms, javaSyncAvg={} ms, combinedMeasuredAvg={} ms, rustComputeMax={} ms, javaSyncMax={} ms, samples={} ticks",
                     activeCount, MANAGER.trackedParticleCount(),
-                    formatMs(avgComputeMs), formatMs(maxRustComputeNanos / 1_000_000.0),
-                    formatMs(avgSyncMs), formatMs(maxJavaSyncNanos / 1_000_000.0),
-                    formatMs(snapshotDownloadNanos / (double) syncSamples / 1_000_000.0), formatMs(maxSnapshotDownloadNanos / 1_000_000.0),
-                    formatMs(objectApplyNanos / (double) syncSamples / 1_000_000.0), formatMs(maxObjectApplyNanos / 1_000_000.0),
-                    formatMs(mapLookupNanos / (double) syncSamples / 1_000_000.0),
-                    formatMs(markSeenNanos / (double) syncSamples / 1_000_000.0),
-                    formatMs(stateApplyNanos / (double) syncSamples / 1_000_000.0),
-                    formatMs(reconcileNanos / (double) syncSamples / 1_000_000.0), formatMs(maxReconcileNanos / 1_000_000.0), syncSamples
+                    formatMs(rustComputeNanos / (double) samples / 1_000_000.0),
+                    formatMs(rustSyncNanos / (double) samples / 1_000_000.0),
+                    formatMs((rustComputeNanos + rustSyncNanos) / (double) samples / 1_000_000.0),
+                    formatMs(maxRustComputeNanos / 1_000_000.0),
+                    formatMs(maxRustSyncNanos / 1_000_000.0), samples
             );
             resetMetrics();
         }
+    }
+
+    private static void recordJavaMetrics() {
+        long tickNanos = JavaBenchmarkParticle.takeAccumulatedTickNanos();
+        javaTickNanos += tickNanos;
+        maxJavaTickNanos = Math.max(maxJavaTickNanos, tickNanos);
+        samples++;
+        if (samples >= DEFAULT_SAMPLE_TICKS) {
+            SodiumRustClient.LOGGER.info(
+                    "Particle comparison [JAVA]: active={}, particleTickAvgPerClientTick={} ms, particleTickMaxPerClientTick={} ms, samples={} ticks",
+                    javaBenchmarkParticles.size(),
+                    formatMs(javaTickNanos / (double) samples / 1_000_000.0),
+                    formatMs(maxJavaTickNanos / 1_000_000.0), samples
+            );
+            resetMetrics();
+        }
+    }
+
+    private static void stopBenchmark() {
+        clearBenchmarkParticles();
+        resetRustBuffer();
+        benchmarkMode = BenchmarkMode.IDLE;
+        resetMetrics();
+    }
+
+    private static void clearBenchmarkParticles() {
+        MANAGER.clear();
+        for (Particle particle : javaBenchmarkParticles) particle.remove();
+        javaBenchmarkParticles.clear();
+        JavaBenchmarkParticle.takeAccumulatedTickNanos();
+    }
+
+    private static void resetRustBuffer() {
+        if (buffer != null) {
+            try { buffer.close(); }
+            catch (RuntimeException error) {
+                SodiumRustClient.LOGGER.warn("Failed to reset Rust particle benchmark buffer.", error);
+            }
+        }
+        if (activeLevel != null) buffer = createEmptyBuffer();
+    }
+
+    private static ParticleBuffer createEmptyBuffer() {
+        return ParticleBuffer.create(new float[0], new float[0], new float[0], new float[0]);
+    }
+
+    private static void resetForLevel(ClientLevel level) {
+        releaseWorldResources();
+        activeLevel = level;
+        buffer = createEmptyBuffer();
+        resetMetrics();
+    }
+
+    private static void resetMetrics() {
+        rustComputeNanos = 0L;
+        rustSyncNanos = 0L;
+        javaTickNanos = 0L;
+        maxRustComputeNanos = 0L;
+        maxRustSyncNanos = 0L;
+        maxJavaTickNanos = 0L;
+        samples = 0;
     }
 
     private static String formatMs(double value) {
         return String.format(Locale.ROOT, "%.4f", value);
     }
 
-    private static void resetMetrics() {
-        rustComputeNanos = 0L;
-        maxRustComputeNanos = 0L;
-        javaSyncNanos = 0L;
-        maxJavaSyncNanos = 0L;
-        snapshotDownloadNanos = 0L;
-        maxSnapshotDownloadNanos = 0L;
-        objectApplyNanos = 0L;
-        maxObjectApplyNanos = 0L;
-        reconcileNanos = 0L;
-        maxReconcileNanos = 0L;
-        mapLookupNanos = 0L;
-        markSeenNanos = 0L;
-        stateApplyNanos = 0L;
-        syncSamples = 0;
+    private static void releaseWorldResources() {
+        clearBenchmarkParticles();
+        if (buffer != null) {
+            try { buffer.close(); }
+            catch (RuntimeException error) {
+                SodiumRustClient.LOGGER.warn("Failed to release the Rust particle buffer.", error);
+            }
+            buffer = null;
+        }
+        benchmarkMode = BenchmarkMode.IDLE;
     }
 
     private static void release() {
-        MANAGER.clear();
-        if (buffer != null) {
-            try { buffer.close(); }
-            catch (RuntimeException error) { SodiumRustClient.LOGGER.warn("Failed to release the Rust particle buffer.", error); }
-            buffer = null;
-        }
+        releaseWorldResources();
         activeLevel = null;
-        demoParticleSpawned = false;
+        resetMetrics();
     }
 }
