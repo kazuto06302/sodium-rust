@@ -16,6 +16,12 @@ public final class RustParticleManager {
 
     private long[] ids = new long[0];
     private RustManagedParticle[] particleScratch = new RustManagedParticle[0];
+    private long[] orderedIds = new long[0];
+    private RustManagedParticle[] orderedParticles = new RustManagedParticle[0];
+    private int[] nativeIndexScratch = new int[0];
+    private int orderedCount;
+    private boolean orderedIndexValid = true;
+
     private float[] positions = new float[0];
     private float[] velocities = new float[0];
     private float[] ages = new float[0];
@@ -43,6 +49,9 @@ public final class RustParticleManager {
         if (spawned.isEmpty()) return;
 
         Set<Long> uniqueIds = new HashSet<>();
+        boolean canAppendToOrderedIndex = orderedIndexValid;
+        long previousId = orderedCount == 0 ? 0L : orderedIds[orderedCount - 1];
+
         for (int i = 0; i < spawnedIds.length; i++) {
             long id = spawnedIds[i];
             RustManagedParticle particle = spawned.get(i);
@@ -52,9 +61,25 @@ public final class RustParticleManager {
             if (particlesById.containsKey(id)) {
                 throw new IllegalStateException("Rust particle ID is already registered: " + id);
             }
+            if (id <= previousId) canAppendToOrderedIndex = false;
+            previousId = id;
         }
+
+        if (canAppendToOrderedIndex) {
+            ensureOrderedCapacity(orderedCount + spawnedIds.length);
+        } else {
+            orderedIndexValid = false;
+        }
+
         for (int i = 0; i < spawnedIds.length; i++) {
-            particlesById.put(spawnedIds[i], spawned.get(i));
+            long id = spawnedIds[i];
+            RustManagedParticle particle = spawned.get(i);
+            particlesById.put(id, particle);
+            if (canAppendToOrderedIndex) {
+                orderedIds[orderedCount] = id;
+                orderedParticles[orderedCount] = particle;
+                orderedCount++;
+            }
         }
     }
 
@@ -76,6 +101,7 @@ public final class RustParticleManager {
 
         long syncStart = System.nanoTime();
         ensureScratchCapacity(count);
+        ensureOrderedCapacity(orderedCount);
         long snapshotStart = System.nanoTime();
         buffer.downloadSnapshot(positions, velocities, ages, ids);
         lastSnapshotDownloadNanos = System.nanoTime() - snapshotStart;
@@ -83,42 +109,104 @@ public final class RustParticleManager {
         long applyStart = System.nanoTime();
         long currentUpdate = nextUpdateSerial();
 
-        // Resolve each ID and mark its particle as seen in the same pass.
-        // State application remains separate to avoid the slower all-in-one loop.
-        long stageStart = System.nanoTime();
-        for (int i = 0; i < count; i++) {
-            RustManagedParticle particle = particlesById.get(ids[i]);
-            particleScratch[i] = particle;
-            if (particle != null) particle.markSeen(currentUpdate);
-        }
-        lastMapLookupNanos = System.nanoTime() - stageStart;
+        if (orderedIndexValid) {
+            // Both sequences are ascending: Rust appends monotonically allocated IDs
+            // and compaction preserves survivor order. Merge them linearly instead of
+            // performing one segmented-map lookup for every particle.
+            long stageStart = System.nanoTime();
+            int nativeIndex = 0;
+            for (int trackedIndex = 0; trackedIndex < orderedCount; trackedIndex++) {
+                long trackedId = orderedIds[trackedIndex];
+                while (nativeIndex < count && ids[nativeIndex] < trackedId) {
+                    nativeIndex++;
+                }
 
-        stageStart = System.nanoTime();
-        for (int i = 0; i < count; i++) {
-            RustManagedParticle particle = particleScratch[i];
-            if (particle == null) continue;
-            int offset = i * 3;
-            particle.applyRustState(
-                    positions[offset], positions[offset + 1], positions[offset + 2],
-                    velocities[offset], velocities[offset + 1], velocities[offset + 2],
-                    ages[i]
-            );
-        }
-        lastStateApplyNanos = System.nanoTime() - stageStart;
-        lastObjectApplyNanos = System.nanoTime() - applyStart;
-
-        long reconcileStart = System.nanoTime();
-        for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
-            LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
-            for (int particleIndex = 0; particleIndex < LongParticleMap.PAGE_SIZE; particleIndex++) {
-                RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
-                if (particle != null && particle.lastSeenUpdate() != currentUpdate) {
-                    particle.remove();
-                    particlesById.removeAt(page, particleIndex);
+                if (nativeIndex < count && ids[nativeIndex] == trackedId) {
+                    nativeIndexScratch[trackedIndex] = nativeIndex;
+                    orderedParticles[trackedIndex].markSeen(currentUpdate);
+                    nativeIndex++;
+                } else {
+                    nativeIndexScratch[trackedIndex] = -1;
                 }
             }
+            lastMapLookupNanos = System.nanoTime() - stageStart;
+
+            stageStart = System.nanoTime();
+            for (int trackedIndex = 0; trackedIndex < orderedCount; trackedIndex++) {
+                int snapshotIndex = nativeIndexScratch[trackedIndex];
+                if (snapshotIndex < 0) continue;
+
+                RustManagedParticle particle = orderedParticles[trackedIndex];
+                int offset = snapshotIndex * 3;
+                particle.applyRustState(
+                        positions[offset], positions[offset + 1], positions[offset + 2],
+                        velocities[offset], velocities[offset + 1], velocities[offset + 2],
+                        ages[snapshotIndex]
+                );
+            }
+            lastStateApplyNanos = System.nanoTime() - stageStart;
+            lastObjectApplyNanos = System.nanoTime() - applyStart;
+
+            long reconcileStart = System.nanoTime();
+            int writeIndex = 0;
+            for (int trackedIndex = 0; trackedIndex < orderedCount; trackedIndex++) {
+                RustManagedParticle particle = orderedParticles[trackedIndex];
+                if (nativeIndexScratch[trackedIndex] < 0) {
+                    particle.remove();
+                    particlesById.remove(orderedIds[trackedIndex]);
+                    continue;
+                }
+
+                if (writeIndex != trackedIndex) {
+                    orderedIds[writeIndex] = orderedIds[trackedIndex];
+                    orderedParticles[writeIndex] = particle;
+                }
+                writeIndex++;
+            }
+            for (int i = writeIndex; i < orderedCount; i++) {
+                orderedIds[i] = 0L;
+                orderedParticles[i] = null;
+            }
+            orderedCount = writeIndex;
+            lastReconcileNanos = System.nanoTime() - reconcileStart;
+        } else {
+            // Compatibility fallback for a non-monotonic registration sequence.
+            long stageStart = System.nanoTime();
+            for (int i = 0; i < count; i++) {
+                RustManagedParticle particle = particlesById.get(ids[i]);
+                particleScratch[i] = particle;
+                if (particle != null) particle.markSeen(currentUpdate);
+            }
+            lastMapLookupNanos = System.nanoTime() - stageStart;
+
+            stageStart = System.nanoTime();
+            for (int i = 0; i < count; i++) {
+                RustManagedParticle particle = particleScratch[i];
+                if (particle == null) continue;
+                int offset = i * 3;
+                particle.applyRustState(
+                        positions[offset], positions[offset + 1], positions[offset + 2],
+                        velocities[offset], velocities[offset + 1], velocities[offset + 2],
+                        ages[i]
+                );
+            }
+            lastStateApplyNanos = System.nanoTime() - stageStart;
+            lastObjectApplyNanos = System.nanoTime() - applyStart;
+
+            long reconcileStart = System.nanoTime();
+            for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
+                LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
+                for (int particleIndex = 0; particleIndex < LongParticleMap.PAGE_SIZE; particleIndex++) {
+                    RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
+                    if (particle != null && particle.lastSeenUpdate() != currentUpdate) {
+                        particle.remove();
+                        particlesById.removeAt(page, particleIndex);
+                    }
+                }
+            }
+            lastReconcileNanos = System.nanoTime() - reconcileStart;
         }
-        lastReconcileNanos = System.nanoTime() - reconcileStart;
+
         lastSyncNanos = System.nanoTime() - syncStart;
         recordDetailedProfile(count);
         return count;
@@ -192,6 +280,12 @@ public final class RustParticleManager {
             }
         }
         particlesById.clear();
+        for (int i = 0; i < orderedCount; i++) {
+            orderedIds[i] = 0L;
+            orderedParticles[i] = null;
+        }
+        orderedCount = 0;
+        orderedIndexValid = true;
     }
 
     public int trackedParticleCount() { return particlesById.size(); }
@@ -226,5 +320,13 @@ public final class RustParticleManager {
             velocities = new float[vectorLength];
         }
         if (ages.length < count) ages = new float[count];
+    }
+
+    private void ensureOrderedCapacity(int required) {
+        if (orderedIds.length >= required) return;
+        int capacity = Math.max(required, Math.max(16, orderedIds.length + (orderedIds.length >> 1)));
+        orderedIds = java.util.Arrays.copyOf(orderedIds, capacity);
+        orderedParticles = java.util.Arrays.copyOf(orderedParticles, capacity);
+        nativeIndexScratch = java.util.Arrays.copyOf(nativeIndexScratch, capacity);
     }
 }
