@@ -9,7 +9,7 @@ import net.minecraft.resources.Identifier;
 public final class RustParticles {
     public static final SimpleParticleType TYPE = Registry.register(
             BuiltInRegistries.PARTICLE_TYPE,
-            Identifier.fromNamespaceAndPath(SodiumRustClient.MOD_ID, "rust_particle"),
+            Identifier.fromNamespaceAndPath("sodium-rust", "rust_particle"),
             FabricParticleTypes.simple(true)
     );
 
