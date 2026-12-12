@@ -4,12 +4,17 @@
   "version": "${version}",
   "name": "Sodium-Rust",
   "description": "A Rust-powered rendering extension for Sodium.",
-  "authors": ["kztmc"],
+  "authors": [
+    "kztmc"
+  ],
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
     "client": [
       "net.kztmc.sodiumrust.SodiumRustClient"
+    ],
+    "main": [
+      "net.kztmc.sodiumrust.SodiumRust"
     ]
   },
   "depends": {
