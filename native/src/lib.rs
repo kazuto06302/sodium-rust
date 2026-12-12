@@ -265,7 +265,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdat
     delta_time: jfloat,
     gravity: jfloat,
 ) -> jint {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return STATUS_NOT_INITIALIZED;
     }
 
@@ -311,7 +311,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeCreat
     ages_array: JFloatArray<'local>,
     lifetimes_array: JFloatArray<'local>,
 ) -> jlong {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return 0;
     }
 
@@ -340,7 +340,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUploa
     ages_array: JFloatArray<'local>,
     lifetimes_array: JFloatArray<'local>,
 ) -> jint {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return STATUS_NOT_INITIALIZED;
     }
 
@@ -383,10 +383,14 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeEnsur
         Err(status) => return status,
     };
 
-    match lock_unpoisoned(&shared).ensure_capacity(required_capacity as usize) {
+    let result = match lock_unpoisoned(&shared)
+        .ensure_capacity(required_capacity as usize)
+    {
         Ok(()) => STATUS_SUCCESS,
         Err(()) => STATUS_ALLOCATION_FAILED,
-    }
+    };
+
+    result
 }
 
 /// Updates the Rust-owned buffer without transferring particle arrays.
@@ -398,7 +402,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdat
     delta_time: jfloat,
     gravity: jfloat,
 ) -> jint {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return STATUS_NOT_INITIALIZED;
     }
 
@@ -427,7 +431,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     velocities_out: JFloatArray<'local>,
     ages_out: JFloatArray<'local>,
 ) -> jint {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return STATUS_NOT_INITIALIZED;
     }
 
@@ -695,7 +699,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBench
     gravity: jfloat,
     mode: jint,
 ) -> JLongArray<'local> {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return create_benchmark_result(&mut env, STATUS_NOT_INITIALIZED as jlong, 0);
     }
 
@@ -743,7 +747,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBench
     delta_time: jfloat,
     gravity: jfloat,
 ) -> JLongArray<'local> {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return create_benchmark_result(
             &mut env,
             STATUS_NOT_INITIALIZED as jlong,
