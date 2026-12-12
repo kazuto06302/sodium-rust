@@ -108,12 +108,14 @@ public final class RustParticleManager {
         lastObjectApplyNanos = System.nanoTime() - applyStart;
 
         long reconcileStart = System.nanoTime();
-        for (int i = 0; i < particlesById.capacity(); i++) {
-            if (!particlesById.isOccupied(i)) continue;
-            RustManagedParticle particle = particlesById.valueAt(i);
-            if (particle.lastSeenUpdate() != currentUpdate) {
-                particle.remove();
-                particlesById.removeAt(i);
+        for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
+            LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
+            for (int particleIndex = 0; particleIndex < 256; particleIndex++) {
+                RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
+                if (particle != null && particle.lastSeenUpdate() != currentUpdate) {
+                    particle.remove();
+                    particlesById.removeAt(page, particleIndex);
+                }
             }
         }
         lastReconcileNanos = System.nanoTime() - reconcileStart;
@@ -182,8 +184,12 @@ public final class RustParticleManager {
     }
 
     public void clear() {
-        for (int i = 0; i < particlesById.capacity(); i++) {
-            if (particlesById.isOccupied(i)) particlesById.valueAt(i).remove();
+        for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
+            LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
+            for (int particleIndex = 0; particleIndex < 256; particleIndex++) {
+                RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
+                if (particle != null) particle.remove();
+            }
         }
         particlesById.clear();
     }
@@ -192,8 +198,12 @@ public final class RustParticleManager {
 
     private long nextUpdateSerial() {
         if (updateSerial == Long.MAX_VALUE) {
-            for (int i = 0; i < particlesById.capacity(); i++) {
-                if (particlesById.isOccupied(i)) particlesById.valueAt(i).resetLastSeenUpdate();
+            for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
+                LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
+                for (int particleIndex = 0; particleIndex < 256; particleIndex++) {
+                    RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
+                    if (particle != null) particle.resetLastSeenUpdate();
+                }
             }
             updateSerial = 0L;
         }
