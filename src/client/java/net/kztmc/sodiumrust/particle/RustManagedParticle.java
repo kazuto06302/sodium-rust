@@ -42,6 +42,10 @@ public class RustManagedParticle extends SingleQuadParticle {
         // Intentionally empty. RustParticleManager owns simulation updates.
     }
 
+    final void markSeen(long updateSerial) {
+        this.lastSeenUpdate = updateSerial;
+    }
+
     final long lastSeenUpdate() {
         return lastSeenUpdate;
     }
@@ -53,11 +57,8 @@ public class RustManagedParticle extends SingleQuadParticle {
     final void applyRustState(
             double nextX, double nextY, double nextZ,
             float velocityX, float velocityY, float velocityZ,
-            float ageSeconds,
-            long updateSerial
+            float ageSeconds
     ) {
-        this.lastSeenUpdate = updateSerial;
-
         // Preserve the previous position for normal Minecraft render interpolation.
         this.xo = this.x;
         this.yo = this.y;
