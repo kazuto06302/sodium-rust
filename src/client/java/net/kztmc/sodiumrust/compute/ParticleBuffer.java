@@ -202,6 +202,29 @@ public final class ParticleBuffer implements AutoCloseable {
     }
 
     /**
+     * Downloads only the state required to build particle vertices.
+     * Positions are xyz-packed (three floats per particle); ages use one float per particle.
+     * Reuse the supplied arrays between frames to avoid per-frame Java allocations.
+     */
+    public synchronized void downloadRenderSnapshot(
+            float[] positionsOut,
+            float[] agesOut
+    ) {
+        if (positionsOut == null || agesOut == null) {
+            throw new IllegalArgumentException("Render snapshot output arrays must not be null.");
+        }
+        int count = particleCount;
+        int vectorLength = Math.multiplyExact(count, 3);
+        if (positionsOut.length < vectorLength || agesOut.length < count) {
+            throw new IllegalArgumentException("Render snapshot arrays are smaller than the active particle count.");
+        }
+        int status = NativeBridge.nativeDownloadParticleRenderSnapshot(
+                requireOpen(), positionsOut, agesOut
+        );
+        checkStatus("download render snapshot", status);
+    }
+
+    /**
      * Downloads stable particle IDs in the current compacted buffer order.
      * IDs remain unchanged when earlier particles expire and the buffer compacts.
      */
