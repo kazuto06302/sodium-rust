@@ -658,6 +658,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     handle: jlong,
     positions_out: JFloatArray<'local>,
     ages_out: JFloatArray<'local>,
+    lifetimes_out: JFloatArray<'local>,
 ) -> jint {
     if !is_initialized() {
         return STATUS_NOT_INITIALIZED;
@@ -677,13 +678,21 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         Ok(value) => value as usize,
         Err(_) => return STATUS_JNI_ERROR,
     };
+    let lifetimes_len = match env.get_array_length(&lifetimes_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
 
-    if positions_len < buffer.positions.len() || ages_len < buffer.ages.len() {
+    if positions_len < buffer.positions.len()
+        || ages_len < buffer.ages.len()
+        || lifetimes_len < buffer.lifetimes.len()
+    {
         return STATUS_INVALID_ARGUMENT;
     }
 
     if write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
         || write_float_array(&mut env, &ages_out, &buffer.ages).is_err()
+        || write_float_array(&mut env, &lifetimes_out, &buffer.lifetimes).is_err()
     {
         return STATUS_JNI_ERROR;
     }
