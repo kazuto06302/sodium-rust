@@ -21,7 +21,6 @@ const STATUS_NOT_INITIALIZED: jint = -2;
 const STATUS_INVALID_ARGUMENT: jint = -3;
 const STATUS_JNI_ERROR: jint = -4;
 const STATUS_INVALID_HANDLE: jint = -5;
-const STATUS_INTERNAL_ERROR: jint = -6;
 const STATUS_ALLOCATION_FAILED: jint = -7;
 
 // ============================================================
@@ -84,10 +83,8 @@ impl ParticleBuffer {
     }
 
     /// Reserves enough storage without changing the logical particle count.
+    /// Requests smaller than the current particle count are already satisfied.
     fn ensure_capacity(&mut self, required: usize) -> Result<(), ()> {
-        if required < self.len() {
-            return Err(());
-        }
         if required <= self.capacity() {
             return Ok(());
         }
