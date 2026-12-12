@@ -22,6 +22,9 @@ public final class RustParticleManager {
     private float[] ages = new float[0];
     private long lastRustComputeNanos;
     private long lastSyncNanos;
+    private long lastSnapshotDownloadNanos;
+    private long lastObjectApplyNanos;
+    private long lastReconcileNanos;
     private long updateSerial;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
@@ -64,8 +67,11 @@ public final class RustParticleManager {
 
         long syncStart = System.nanoTime();
         ensureScratchCapacity(count);
+        long snapshotStart = System.nanoTime();
         buffer.downloadSnapshot(positions, velocities, ages, ids);
+        lastSnapshotDownloadNanos = System.nanoTime() - snapshotStart;
 
+        long applyStart = System.nanoTime();
         long currentUpdate = nextUpdateSerial();
         for (int i = 0; i < count; i++) {
             long id = ids[i];
@@ -81,6 +87,9 @@ public final class RustParticleManager {
             );
         }
 
+        lastObjectApplyNanos = System.nanoTime() - applyStart;
+
+        long reconcileStart = System.nanoTime();
         Iterator<Map.Entry<Long, RustManagedParticle>> iterator = particlesById.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Long, RustManagedParticle> entry = iterator.next();
@@ -89,12 +98,16 @@ public final class RustParticleManager {
                 iterator.remove();
             }
         }
+        lastReconcileNanos = System.nanoTime() - reconcileStart;
         lastSyncNanos = System.nanoTime() - syncStart;
         return count;
     }
 
     public long lastRustComputeNanos() { return lastRustComputeNanos; }
     public long lastSyncNanos() { return lastSyncNanos; }
+    public long lastSnapshotDownloadNanos() { return lastSnapshotDownloadNanos; }
+    public long lastObjectApplyNanos() { return lastObjectApplyNanos; }
+    public long lastReconcileNanos() { return lastReconcileNanos; }
 
     public void clear() {
         for (RustManagedParticle particle : particlesById.values()) particle.remove();
