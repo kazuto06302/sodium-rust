@@ -301,7 +301,7 @@ fn empty_float_array<'local>(env: JNIEnv<'local>) -> JFloatArray<'local> {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdateParticles<'local>(
-    mut env: JNIEnv<'local>,
+    env: JNIEnv<'local>,
     _class: JClass<'local>,
     positions_array: JFloatArray<'local>,
     velocities_array: JFloatArray<'local>,
@@ -463,10 +463,14 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSpawn
         return STATUS_JNI_ERROR;
     }
     let shared = match get_buffer(handle) { Ok(v) => v, Err(status) => return status };
-    match lock_unpoisoned(&shared).spawn_batch(&positions, &velocities, &lifetimes) {
-        Ok(()) => STATUS_SUCCESS,
-        Err(()) => STATUS_INVALID_ARGUMENT,
-    }
+    let status = {
+        let mut buffer = lock_unpoisoned(&shared);
+        match buffer.spawn_batch(&positions, &velocities, &lifetimes) {
+            Ok(()) => STATUS_SUCCESS,
+            Err(()) => STATUS_INVALID_ARGUMENT,
+        }
+    };
+    status
 }
 
 /// Returns the current number of live particles.
@@ -475,7 +479,11 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeGetAc
     _env: JNIEnv, _class: JClass, handle: jlong,
 ) -> jint {
     let shared = match get_buffer(handle) { Ok(v) => v, Err(status) => return status };
-    lock_unpoisoned(&shared).len().min(jint::MAX as usize) as jint
+    let count = {
+        let buffer = lock_unpoisoned(&shared);
+        buffer.len().min(jint::MAX as usize) as jint
+    };
+    count
 }
 
 /// Updates the Rust-owned buffer without transferring particle arrays.
