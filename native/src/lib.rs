@@ -301,7 +301,7 @@ fn empty_float_array<'local>(env: JNIEnv<'local>) -> JFloatArray<'local> {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdateParticles<'local>(
-    env: JNIEnv<'local>,
+    mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     positions_array: JFloatArray<'local>,
     velocities_array: JFloatArray<'local>,
@@ -441,7 +441,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeEnsur
 /// Appends a batch of new particles. New particles start at age zero.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSpawnParticles<'local>(
-    mut env: JNIEnv<'local>,
+    env: JNIEnv<'local>,
     _class: JClass<'local>,
     handle: jlong,
     positions_array: JFloatArray<'local>,
