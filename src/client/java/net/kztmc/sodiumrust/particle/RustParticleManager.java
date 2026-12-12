@@ -110,7 +110,7 @@ public final class RustParticleManager {
         long reconcileStart = System.nanoTime();
         for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
             LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
-            for (int particleIndex = 0; particleIndex < 256; particleIndex++) {
+            for (int particleIndex = 0; particleIndex < LongParticleMap.PAGE_SIZE; particleIndex++) {
                 RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
                 if (particle != null && particle.lastSeenUpdate() != currentUpdate) {
                     particle.remove();
@@ -186,7 +186,7 @@ public final class RustParticleManager {
     public void clear() {
         for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
             LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
-            for (int particleIndex = 0; particleIndex < 256; particleIndex++) {
+            for (int particleIndex = 0; particleIndex < LongParticleMap.PAGE_SIZE; particleIndex++) {
                 RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
                 if (particle != null) particle.remove();
             }
@@ -200,7 +200,7 @@ public final class RustParticleManager {
         if (updateSerial == Long.MAX_VALUE) {
             for (int pageIndex = particlesById.activePageCount() - 1; pageIndex >= 0; pageIndex--) {
                 LongParticleMap.Page page = particlesById.activePageAt(pageIndex);
-                for (int particleIndex = 0; particleIndex < 256; particleIndex++) {
+                for (int particleIndex = 0; particleIndex < LongParticleMap.PAGE_SIZE; particleIndex++) {
                     RustManagedParticle particle = particlesById.valueAt(page, particleIndex);
                     if (particle != null) particle.resetLastSeenUpdate();
                 }
