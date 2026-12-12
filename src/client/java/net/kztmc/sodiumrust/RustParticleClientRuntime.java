@@ -25,6 +25,9 @@ public final class RustParticleClientRuntime {
     private static ClientLevel activeLevel;
     private static ParticleBuffer buffer;
     private static boolean demoParticleSpawned;
+    private static long syncTimeNanos;
+    private static long maxSyncTimeNanos;
+    private static int syncSamples;
 
     private RustParticleClientRuntime() {
     }
@@ -49,6 +52,7 @@ public final class RustParticleClientRuntime {
             }
             buffer = ParticleBuffer.create(new float[0], new float[0], new float[0], new float[0]);
             demoParticleSpawned = false;
+            resetSyncMetrics();
             SodiumRustClient.LOGGER.info("Rust particle simulation attached to the current client world.");
         }
 
@@ -61,7 +65,9 @@ public final class RustParticleClientRuntime {
         }
 
         try {
-            MANAGER.updateAndSync(buffer, 1.0f / 20.0f, 9.81f);
+            long syncStart = System.nanoTime();
+            int activeCount = MANAGER.updateAndSync(buffer, 1.0f / 20.0f, 9.81f);
+            recordSyncMetrics(System.nanoTime() - syncStart, activeCount);
         } catch (RuntimeException error) {
             SodiumRustClient.LOGGER.error("Rust particle simulation failed; disabling it for this world.", error);
             release();
@@ -69,7 +75,7 @@ public final class RustParticleClientRuntime {
     }
 
     private static void spawnDemoParticle(Minecraft client, Player player) {
-        final int batchSize = 32;
+        final int batchSize = 256;
 
         // Spawn clearly in front of the player. Spawning at the player's
         // position puts the quads inside the player model in first-person view.
@@ -140,6 +146,36 @@ public final class RustParticleClientRuntime {
                 "Spawned Rust-managed demonstration batch (count={}, firstId={}, lastId={}).",
                 ids.length, ids[0], ids[ids.length - 1]
         );
+    }
+
+    /**
+     * Measures the complete Rust update + JNI download + Java particle sync path.
+     * Rendering is performed later by Minecraft and is intentionally not included.
+     */
+    private static void recordSyncMetrics(long elapsedNanos, int activeCount) {
+        if (activeCount <= 0) {
+            return;
+        }
+
+        syncTimeNanos += elapsedNanos;
+        maxSyncTimeNanos = Math.max(maxSyncTimeNanos, elapsedNanos);
+        syncSamples++;
+
+        if (syncSamples >= 20) {
+            double averageMs = syncTimeNanos / (double) syncSamples / 1_000_000.0;
+            double maxMs = maxSyncTimeNanos / 1_000_000.0;
+            SodiumRustClient.LOGGER.info(
+                    "Rust particle sync benchmark: active={}, tracked={}, avg={:.4f} ms, max={:.4f} ms, samples={}",
+                    activeCount, MANAGER.trackedParticleCount(), averageMs, maxMs, syncSamples
+            );
+            resetSyncMetrics();
+        }
+    }
+
+    private static void resetSyncMetrics() {
+        syncTimeNanos = 0L;
+        maxSyncTimeNanos = 0L;
+        syncSamples = 0;
     }
 
     private static void release() {
