@@ -25,32 +25,31 @@ public final class RustParticleManager {
     private float[] ages = new float[0];
 
     /**
-     * Associates the most recently spawned Rust particles with their Java render objects.
-     * The supplied list must correspond to the last N particles appended to the buffer.
+     * Associates Java render objects with the exact IDs returned by
+     * ParticleBuffer.spawnBatchAndGetIds().
      */
-    public void registerSpawned(ParticleBuffer buffer, List<? extends RustManagedParticle> spawned) {
-        if (buffer == null || spawned == null) {
-            throw new IllegalArgumentException("Buffer and spawned particles must not be null.");
+    public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
+        if (spawnedIds == null || spawned == null || spawnedIds.length != spawned.size()) {
+            throw new IllegalArgumentException("Spawned IDs and particles must have matching lengths.");
         }
         if (spawned.isEmpty()) {
             return;
         }
 
-        long[] currentIds = buffer.downloadParticleIds();
-        if (spawned.size() > currentIds.length) {
-            throw new IllegalArgumentException("More Java particles were supplied than exist in the Rust buffer.");
-        }
-
-        int firstNewIndex = currentIds.length - spawned.size();
-        for (int i = 0; i < spawned.size(); i++) {
-            long id = currentIds[firstNewIndex + i];
+        Set<Long> uniqueIds = new HashSet<>();
+        for (int i = 0; i < spawnedIds.length; i++) {
+            long id = spawnedIds[i];
             RustManagedParticle particle = spawned.get(i);
-            if (id <= 0L || particle == null) {
-                throw new IllegalArgumentException("Particle IDs must be positive and particle instances non-null.");
+            if (id <= 0L || particle == null || !uniqueIds.add(id)) {
+                throw new IllegalArgumentException("Spawned IDs must be unique and positive; particles must not be null.");
             }
-            if (particlesById.putIfAbsent(id, particle) != null) {
+            if (particlesById.containsKey(id)) {
                 throw new IllegalStateException("Rust particle ID is already registered: " + id);
             }
+        }
+
+        for (int i = 0; i < spawnedIds.length; i++) {
+            particlesById.put(spawnedIds[i], spawned.get(i));
         }
     }
 
