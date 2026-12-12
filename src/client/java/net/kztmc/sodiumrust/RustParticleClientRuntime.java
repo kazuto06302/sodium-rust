@@ -29,7 +29,7 @@ public final class RustParticleClientRuntime {
     }
 
     public static void initialize() {
-        RustParticles.registerProvider();
+        RustParticleProviders.register();
         ClientTickEvents.END_CLIENT_TICK.register(RustParticleClientRuntime::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> release());
     }
