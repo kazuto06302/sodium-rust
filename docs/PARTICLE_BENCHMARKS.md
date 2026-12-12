@@ -129,3 +129,25 @@ The first run contains a large Java-sync outlier (36.2461 ms maximum), which rai
 ## Combined JNI snapshot implementation
 
 The download path now uses one JNI entry point to copy positions, velocities, ages and stable 64-bit IDs while holding a single native buffer lock. The previous individual download methods remain available, while the active manager path calls the combined snapshot method. The benchmark's `javaSync` interval includes this combined JNI call and the existing Java object synchronization/reconciliation work. Performance improvement is not assumed until measured on the same 10,000-particle workload.
+
+
+## Combined JNI snapshot measurements — 10,000 particles
+
+Collected on 2026-12-12 after switching the active manager path to the single-call JNI snapshot download. Each row represents 20 client ticks.
+
+| Run | Rust compute avg (ms) | Rust compute max (ms) | Java sync avg (ms) | Java sync max (ms) | Samples |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.0731 | 0.0930 | 1.5042 | 2.6306 | 20 |
+| 2 | 0.0911 | 0.1573 | 1.4880 | 2.1213 | 20 |
+| 3 | 0.0892 | 0.1368 | 1.5130 | 1.9686 | 20 |
+| 4 | 0.1052 | 0.4140 | 1.4487 | 2.1352 | 20 |
+| **Mean of run averages** | **0.0897** | — | **1.4885** | — | — |
+| **Highest observed maximum** | — | **0.4140** | — | **2.6306** | — |
+
+### Interpretation
+
+- Rust compute remains below 0.11 ms on average for this workload.
+- Java sync averaged 1.4885 ms. This is about 13.7% higher than the previous four-run HashSet-free mean of 1.3095 ms, and about 19.0% higher than the 1.2502 ms mean of the three non-outlier runs in the repeat session.
+- Therefore, this session does **not** demonstrate a Java-sync speedup from combining the JNI snapshot call. The single-call path still simplifies the transfer boundary and reduces native lock acquisitions, but the observed end-to-end sync time is dominated by additional work or normal run-to-run variation; more controlled repeated measurements are needed before drawing a performance conclusion.
+- The Rust compute average is slightly higher than the earlier HashSet-free mean of 0.0764 ms, but remains negligible relative to Java sync.
+- FPS/frame-time data was not supplied, so rendering performance remains unmeasured.
