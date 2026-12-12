@@ -50,6 +50,7 @@ public final class RustParticleClientRuntime {
 
     public static void initialize() {
         RustParticleProviders.register();
+        RustParticleRenderer.initialize();
         registerCommands();
         ClientTickEvents.END_CLIENT_TICK.register(RustParticleClientRuntime::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> release());
