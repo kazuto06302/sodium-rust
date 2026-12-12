@@ -24,6 +24,10 @@ final class LongParticleMap {
         return size;
     }
 
+    int capacity() {
+        return states.length;
+    }
+
     boolean containsKey(long key) {
         return findIndex(key) >= 0;
     }
