@@ -245,17 +245,17 @@ public final class RustParticleManager {
         profileSampledVelocityNanos = stateProfile[1];
         profileSampledAgeNanos = stateProfile[2];
         profileStateApplySamples = stateProfile[3];
-        double sampledDivisor = Math.max(1L, profileStateApplySamples) * 1_000_000.0;
+        double sampledDivisor = Math.max(1L, profileStateApplySamples) * 1_000.0;
         double divisor = profileTicks * 1_000_000.0;
         SodiumRustClient.LOGGER.info(
-                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, statePositionAvg={} ms, stateVelocityAvg={} ms, stateAgeAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, stateProfileSamples={}, samples={} ticks",
+                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, statePositionAvg={} us, stateVelocityAvg={} us, stateAgeAvg={} us, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, stateProfileSamples={}, samples={} ticks",
                 activeCount, particlesById.size(),
                 formatMs(profileSnapshotSum / divisor),
                 formatMs(profileMapLookupAndMarkSeenSum / divisor),
                 formatMs(profileStateApplySum / divisor),
-                formatMs(profileSampledPositionNanos / sampledDivisor),
-                formatMs(profileSampledVelocityNanos / sampledDivisor),
-                formatMs(profileSampledAgeNanos / sampledDivisor),
+                formatUs(profileSampledPositionNanos / sampledDivisor),
+                formatUs(profileSampledVelocityNanos / sampledDivisor),
+                formatUs(profileSampledAgeNanos / sampledDivisor),
                 formatMs(profileReconcileSum / divisor),
                 formatMs(profileObjectApplySum / divisor),
                 formatMs(profileSyncSum / divisor),
@@ -283,6 +283,10 @@ public final class RustParticleManager {
 
     private static String formatMs(double value) {
         return String.format(java.util.Locale.ROOT, "%.4f", value);
+    }
+
+    private static String formatUs(double value) {
+        return String.format(java.util.Locale.ROOT, "%.3f", value);
     }
 
     public void clear() {
