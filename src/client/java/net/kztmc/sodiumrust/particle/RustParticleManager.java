@@ -26,9 +26,6 @@ public final class RustParticleManager {
     private long lastMapLookupNanos;
     private long lastMarkSeenNanos;
     private long lastStateApplyNanos;
-    private long lastPositionApplyNanos;
-    private long lastVelocityApplyNanos;
-    private long lastAgeApplyNanos;
     private long updateSerial;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
@@ -93,36 +90,20 @@ public final class RustParticleManager {
         }
         lastMarkSeenNanos = System.nanoTime() - stageStart;
 
-        // Measure each state mutation as a full pass to avoid per-particle timer overhead.
+        // Apply position, velocity, and age together in one pass over the particle array.
+        // This reduces repeated array traversal and particle-reference loads.
         stageStart = System.nanoTime();
         for (int i = 0; i < count; i++) {
             RustManagedParticle particle = particleScratch[i];
             if (particle == null) continue;
             int offset = i * 3;
-            particle.applyRustPosition(
-                    positions[offset], positions[offset + 1], positions[offset + 2]
+            particle.applyRustState(
+                    positions[offset], positions[offset + 1], positions[offset + 2],
+                    velocities[offset], velocities[offset + 1], velocities[offset + 2],
+                    ages[i]
             );
         }
-        lastPositionApplyNanos = System.nanoTime() - stageStart;
-
-        stageStart = System.nanoTime();
-        for (int i = 0; i < count; i++) {
-            RustManagedParticle particle = particleScratch[i];
-            if (particle == null) continue;
-            int offset = i * 3;
-            particle.applyRustVelocity(
-                    velocities[offset], velocities[offset + 1], velocities[offset + 2]
-            );
-        }
-        lastVelocityApplyNanos = System.nanoTime() - stageStart;
-
-        stageStart = System.nanoTime();
-        for (int i = 0; i < count; i++) {
-            RustManagedParticle particle = particleScratch[i];
-            if (particle != null) particle.applyRustAge(ages[i]);
-        }
-        lastAgeApplyNanos = System.nanoTime() - stageStart;
-        lastStateApplyNanos = lastPositionApplyNanos + lastVelocityApplyNanos + lastAgeApplyNanos;
+        lastStateApplyNanos = System.nanoTime() - stageStart;
         lastObjectApplyNanos = System.nanoTime() - applyStart;
 
         long reconcileStart = System.nanoTime();
@@ -147,9 +128,6 @@ public final class RustParticleManager {
     public long lastMapLookupNanos() { return lastMapLookupNanos; }
     public long lastMarkSeenNanos() { return lastMarkSeenNanos; }
     public long lastStateApplyNanos() { return lastStateApplyNanos; }
-    public long lastPositionApplyNanos() { return lastPositionApplyNanos; }
-    public long lastVelocityApplyNanos() { return lastVelocityApplyNanos; }
-    public long lastAgeApplyNanos() { return lastAgeApplyNanos; }
 
     public void clear() {
         for (int i = 0; i < particlesById.capacity(); i++) {
