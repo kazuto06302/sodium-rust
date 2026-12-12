@@ -50,28 +50,27 @@ public class RustManagedParticle extends SingleQuadParticle {
         return lastSeenUpdate;
     }
 
-    final void applyRustPosition(double nextX, double nextY, double nextZ) {
+    final void applyRustState(
+            double nextX, double nextY, double nextZ,
+            float velocityX, float velocityY, float velocityZ,
+            float ageSeconds
+    ) {
         // Preserve the previous position for normal Minecraft render interpolation.
         this.xo = this.x;
         this.yo = this.y;
         this.zo = this.z;
 
-        // This particle is Rust-simulated, hasPhysics=false, and has an empty tick().
-        // Minecraft 26.3's quad renderer and frustum test read x/y/z directly.
-        // Avoid Particle.setPos(), which allocates a new AABB every update.
+        // Avoid Particle.setPos(): these Rust-managed particles do not use vanilla
+        // physics or collision, so updating the render position does not need a new AABB.
         this.x = nextX;
         this.y = nextY;
         this.z = nextZ;
-    }
 
-    final void applyRustVelocity(float velocityX, float velocityY, float velocityZ) {
         // Particle velocity fields use blocks per tick; Rust stores blocks per second.
         this.xd = velocityX / 20.0;
         this.yd = velocityY / 20.0;
         this.zd = velocityZ / 20.0;
-    }
 
-    final void applyRustAge(float ageSeconds) {
         this.age = Math.max(0, Math.min(this.lifetime - 1, (int) (ageSeconds * 20.0f)));
     }
 }
