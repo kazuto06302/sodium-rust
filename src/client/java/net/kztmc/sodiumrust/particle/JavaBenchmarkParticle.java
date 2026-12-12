@@ -41,7 +41,7 @@ public final class JavaBenchmarkParticle extends SingleQuadParticle {
     public void tick() {
         long start = System.nanoTime();
         try {
-            if (this.age++ >= this.lifetime) {
+            if (++this.age >= this.lifetime) {
                 this.remove();
                 return;
             }
