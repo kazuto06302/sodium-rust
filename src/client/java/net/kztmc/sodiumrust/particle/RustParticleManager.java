@@ -1,5 +1,6 @@
 package net.kztmc.sodiumrust.particle;
 
+import net.kztmc.sodiumrust.SodiumRustClient;
 import net.kztmc.sodiumrust.compute.ParticleBuffer;
 
 import java.util.HashSet;
@@ -27,6 +28,14 @@ public final class RustParticleManager {
     private long lastMarkSeenNanos;
     private long lastStateApplyNanos;
     private long updateSerial;
+
+    // Aggregate detailed stage timings over 20 client ticks to reduce noise.
+    private static final int PROFILE_WINDOW_TICKS = 20;
+    private int profileTicks;
+    private long profileSnapshotSum, profileMapLookupSum, profileMarkSeenSum;
+    private long profileStateApplySum, profileReconcileSum, profileSyncSum, profileObjectApplySum;
+    private long profileSnapshotMax, profileMapLookupMax, profileMarkSeenMax;
+    private long profileStateApplyMax, profileReconcileMax, profileSyncMax, profileObjectApplyMax;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
         if (spawnedIds == null || spawned == null || spawnedIds.length != spawned.size()) {
@@ -117,6 +126,7 @@ public final class RustParticleManager {
         }
         lastReconcileNanos = System.nanoTime() - reconcileStart;
         lastSyncNanos = System.nanoTime() - syncStart;
+        recordDetailedProfile(count);
         return count;
     }
 
@@ -128,6 +138,61 @@ public final class RustParticleManager {
     public long lastMapLookupNanos() { return lastMapLookupNanos; }
     public long lastMarkSeenNanos() { return lastMarkSeenNanos; }
     public long lastStateApplyNanos() { return lastStateApplyNanos; }
+
+    private void recordDetailedProfile(int activeCount) {
+        profileTicks++;
+        profileSnapshotSum += lastSnapshotDownloadNanos;
+        profileMapLookupSum += lastMapLookupNanos;
+        profileMarkSeenSum += lastMarkSeenNanos;
+        profileStateApplySum += lastStateApplyNanos;
+        profileReconcileSum += lastReconcileNanos;
+        profileSyncSum += lastSyncNanos;
+        profileObjectApplySum += lastObjectApplyNanos;
+
+        profileSnapshotMax = Math.max(profileSnapshotMax, lastSnapshotDownloadNanos);
+        profileMapLookupMax = Math.max(profileMapLookupMax, lastMapLookupNanos);
+        profileMarkSeenMax = Math.max(profileMarkSeenMax, lastMarkSeenNanos);
+        profileStateApplyMax = Math.max(profileStateApplyMax, lastStateApplyNanos);
+        profileReconcileMax = Math.max(profileReconcileMax, lastReconcileNanos);
+        profileSyncMax = Math.max(profileSyncMax, lastSyncNanos);
+        profileObjectApplyMax = Math.max(profileObjectApplyMax, lastObjectApplyNanos);
+
+        if (profileTicks < PROFILE_WINDOW_TICKS) return;
+
+        double divisor = profileTicks * 1_000_000.0;
+        SodiumRustClient.LOGGER.info(
+                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAvg={} ms, markSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupMax={} ms, markSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, samples={} ticks",
+                activeCount, particlesById.size(),
+                formatMs(profileSnapshotSum / divisor),
+                formatMs(profileMapLookupSum / divisor),
+                formatMs(profileMarkSeenSum / divisor),
+                formatMs(profileStateApplySum / divisor),
+                formatMs(profileReconcileSum / divisor),
+                formatMs(profileObjectApplySum / divisor),
+                formatMs(profileSyncSum / divisor),
+                formatMs(profileSnapshotMax / 1_000_000.0),
+                formatMs(profileMapLookupMax / 1_000_000.0),
+                formatMs(profileMarkSeenMax / 1_000_000.0),
+                formatMs(profileStateApplyMax / 1_000_000.0),
+                formatMs(profileReconcileMax / 1_000_000.0),
+                formatMs(profileObjectApplyMax / 1_000_000.0),
+                formatMs(profileSyncMax / 1_000_000.0),
+                profileTicks
+        );
+        resetDetailedProfile();
+    }
+
+    private void resetDetailedProfile() {
+        profileTicks = 0;
+        profileSnapshotSum = profileMapLookupSum = profileMarkSeenSum = 0L;
+        profileStateApplySum = profileReconcileSum = profileSyncSum = profileObjectApplySum = 0L;
+        profileSnapshotMax = profileMapLookupMax = profileMarkSeenMax = 0L;
+        profileStateApplyMax = profileReconcileMax = profileSyncMax = profileObjectApplyMax = 0L;
+    }
+
+    private static String formatMs(double value) {
+        return String.format(java.util.Locale.ROOT, "%.4f", value);
+    }
 
     public void clear() {
         for (int i = 0; i < particlesById.capacity(); i++) {
