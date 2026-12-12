@@ -46,6 +46,10 @@ public class RustManagedParticle extends SingleQuadParticle {
         return lastSeenUpdate;
     }
 
+    final void resetLastSeenUpdate() {
+        this.lastSeenUpdate = 0L;
+    }
+
     final void applyRustState(
             double nextX, double nextY, double nextZ,
             float velocityX, float velocityY, float velocityZ,
