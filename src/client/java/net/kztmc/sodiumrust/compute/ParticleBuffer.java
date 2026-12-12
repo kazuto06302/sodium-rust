@@ -151,11 +151,18 @@ public final class ParticleBuffer implements AutoCloseable {
      * IDs remain unchanged when earlier particles expire and the buffer compacts.
      */
     public long[] downloadParticleIds() {
-        int count = particleCount;
-        long[] ids = new long[count];
-        int status = NativeBridge.nativeDownloadParticleIds(requireOpen(), ids);
-        checkStatus("download particle IDs", status);
+        long[] ids = new long[particleCount];
+        downloadParticleIds(ids);
         return ids;
+    }
+
+    /** Downloads stable IDs into a reusable array matching the current particle count. */
+    public void downloadParticleIds(long[] idsOut) {
+        if (idsOut == null || idsOut.length != particleCount) {
+            throw new IllegalArgumentException("ID output length does not match the buffer.");
+        }
+        int status = NativeBridge.nativeDownloadParticleIds(requireOpen(), idsOut);
+        checkStatus("download particle IDs", status);
     }
 
     @Override
