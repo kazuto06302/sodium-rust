@@ -2,7 +2,6 @@ package net.kztmc.sodiumrust.particle;
 
 import net.kztmc.sodiumrust.compute.ParticleBuffer;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
