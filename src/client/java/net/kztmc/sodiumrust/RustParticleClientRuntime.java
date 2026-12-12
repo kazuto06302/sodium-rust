@@ -117,16 +117,28 @@ public final class RustParticleClientRuntime {
         maxRustComputeNanos = Math.max(maxRustComputeNanos, compute);
         javaSyncNanos += sync;
         maxJavaSyncNanos = Math.max(maxJavaSyncNanos, sync);
+        long snapshot = MANAGER.lastSnapshotDownloadNanos();
+        long apply = MANAGER.lastObjectApplyNanos();
+        long reconcile = MANAGER.lastReconcileNanos();
+        snapshotDownloadNanos += snapshot;
+        maxSnapshotDownloadNanos = Math.max(maxSnapshotDownloadNanos, snapshot);
+        objectApplyNanos += apply;
+        maxObjectApplyNanos = Math.max(maxObjectApplyNanos, apply);
+        reconcileNanos += reconcile;
+        maxReconcileNanos = Math.max(maxReconcileNanos, reconcile);
         syncSamples++;
 
         if (syncSamples >= 20) {
             double avgComputeMs = rustComputeNanos / (double) syncSamples / 1_000_000.0;
             double avgSyncMs = javaSyncNanos / (double) syncSamples / 1_000_000.0;
             SodiumRustClient.LOGGER.info(
-                    "Rust particle benchmark: active={}, tracked={}, rustComputeAvg={} ms, rustComputeMax={} ms, javaSyncAvg={} ms, javaSyncMax={} ms, samples={}",
+                    "Rust particle benchmark: active={}, tracked={}, rustComputeAvg={} ms, rustComputeMax={} ms, javaSyncAvg={} ms, javaSyncMax={} ms, snapshotAvg={} ms, snapshotMax={} ms, objectApplyAvg={} ms, objectApplyMax={} ms, reconcileAvg={} ms, reconcileMax={} ms, samples={}",
                     activeCount, MANAGER.trackedParticleCount(),
                     formatMs(avgComputeMs), formatMs(maxRustComputeNanos / 1_000_000.0),
-                    formatMs(avgSyncMs), formatMs(maxJavaSyncNanos / 1_000_000.0), syncSamples
+                    formatMs(avgSyncMs), formatMs(maxJavaSyncNanos / 1_000_000.0),
+                    formatMs(snapshotDownloadNanos / (double) syncSamples / 1_000_000.0), formatMs(maxSnapshotDownloadNanos / 1_000_000.0),
+                    formatMs(objectApplyNanos / (double) syncSamples / 1_000_000.0), formatMs(maxObjectApplyNanos / 1_000_000.0),
+                    formatMs(reconcileNanos / (double) syncSamples / 1_000_000.0), formatMs(maxReconcileNanos / 1_000_000.0), syncSamples
             );
             resetMetrics();
         }
@@ -141,6 +153,12 @@ public final class RustParticleClientRuntime {
         maxRustComputeNanos = 0L;
         javaSyncNanos = 0L;
         maxJavaSyncNanos = 0L;
+        snapshotDownloadNanos = 0L;
+        maxSnapshotDownloadNanos = 0L;
+        objectApplyNanos = 0L;
+        maxObjectApplyNanos = 0L;
+        reconcileNanos = 0L;
+        maxReconcileNanos = 0L;
         syncSamples = 0;
     }
 
