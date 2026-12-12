@@ -22,6 +22,7 @@ public final class RustParticleManager {
     private float[] ages = new float[0];
     private long lastRustComputeNanos;
     private long lastSyncNanos;
+    private long updateSerial;
 
     public void registerSpawned(long[] spawnedIds, List<? extends RustManagedParticle> spawned) {
         if (spawnedIds == null || spawned == null || spawnedIds.length != spawned.size()) {
@@ -66,13 +67,13 @@ public final class RustParticleManager {
         buffer.download(positions, velocities, ages);
         buffer.downloadParticleIds(ids);
 
-        Set<Long> activeIds = new HashSet<>(Math.max(16, count * 2));
+        long currentUpdate = nextUpdateSerial();
         for (int i = 0; i < count; i++) {
             long id = ids[i];
-            activeIds.add(id);
             RustManagedParticle particle = particlesById.get(id);
             if (particle == null) continue;
 
+            particle.markSeen(currentUpdate);
             int offset = i * 3;
             particle.applyRustState(
                     positions[offset], positions[offset + 1], positions[offset + 2],
@@ -84,7 +85,7 @@ public final class RustParticleManager {
         Iterator<Map.Entry<Long, RustManagedParticle>> iterator = particlesById.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<Long, RustManagedParticle> entry = iterator.next();
-            if (!activeIds.contains(entry.getKey())) {
+            if (entry.getValue().lastSeenUpdate() != currentUpdate) {
                 entry.getValue().remove();
                 iterator.remove();
             }
@@ -102,6 +103,16 @@ public final class RustParticleManager {
     }
 
     public int trackedParticleCount() { return particlesById.size(); }
+
+    private long nextUpdateSerial() {
+        if (updateSerial == Long.MAX_VALUE) {
+            for (RustManagedParticle particle : particlesById.values()) {
+                particle.markSeen(0L);
+            }
+            updateSerial = 0L;
+        }
+        return ++updateSerial;
+    }
 
     private void ensureScratchCapacity(int count) {
         if (ids.length < count) {
