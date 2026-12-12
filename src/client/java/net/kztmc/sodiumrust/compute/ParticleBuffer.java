@@ -146,6 +146,18 @@ public final class ParticleBuffer implements AutoCloseable {
         checkStatus("download", status);
     }
 
+    /**
+     * Downloads stable particle IDs in the current compacted buffer order.
+     * IDs remain unchanged when earlier particles expire and the buffer compacts.
+     */
+    public long[] downloadParticleIds() {
+        int count = particleCount;
+        long[] ids = new long[count];
+        int status = NativeBridge.nativeDownloadParticleIds(requireOpen(), ids);
+        checkStatus("download particle IDs", status);
+        return ids;
+    }
+
     @Override
     public synchronized void close() {
         long currentHandle = handle;
