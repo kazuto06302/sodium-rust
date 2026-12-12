@@ -123,7 +123,7 @@ impl ParticleBuffer {
     /// Updates live particles, then compacts expired entries in-place.
     /// All four arrays retain their allocation so later spawns can reuse it.
     fn update(&mut self, delta_time: f32, gravity: f32) -> usize {
-        update_particles_sequential(
+        update_particles(
             &mut self.positions,
             &mut self.velocities,
             &mut self.ages,
@@ -996,6 +996,55 @@ mod tests {
             update_particles(&mut positions, &mut velocities, &mut ages, &lifetimes, 0.05, 9.81),
             0
         );
+    }
+
+    #[test]
+    fn particle_buffer_spawn_batch_appends_aligned_particles() {
+        let mut buffer = ParticleBuffer {
+            positions: vec![1.0, 2.0, 3.0],
+            velocities: vec![4.0, 5.0, 6.0],
+            ages: vec![0.5],
+            lifetimes: vec![10.0],
+        };
+        buffer.spawn_batch(
+            &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0],
+            &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            &[2.0, 3.0],
+        ).expect("spawn should succeed");
+        assert_eq!(buffer.len(), 3);
+        assert_eq!(&buffer.ages[1..], &[0.0, 0.0]);
+        assert_eq!(&buffer.positions[3..], &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
+    }
+
+    #[test]
+    fn particle_buffer_spawn_rejects_invalid_batch_without_mutation() {
+        let mut buffer = ParticleBuffer {
+            positions: vec![], velocities: vec![], ages: vec![], lifetimes: vec![],
+        };
+        assert!(buffer.spawn_batch(&[1.0, 2.0], &[0.0, 0.0, 0.0], &[1.0]).is_err());
+        assert!(buffer.spawn_batch(&[1.0, 2.0, 3.0], &[0.0, 0.0, 0.0], &[0.0]).is_err());
+        assert_eq!(buffer.len(), 0);
+    }
+
+    #[test]
+    fn particle_buffer_update_compacts_expired_particles_and_reuses_capacity() {
+        let mut buffer = ParticleBuffer {
+            positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+            velocities: vec![0.0; 9],
+            ages: vec![0.0, 0.9, 0.0],
+            lifetimes: vec![10.0, 1.0, 10.0],
+        };
+        buffer.ensure_capacity(16).unwrap();
+        let capacity = buffer.capacity();
+        assert_eq!(buffer.update(0.2, 0.0), 2);
+        assert_eq!(buffer.len(), 2);
+        assert_eq!(buffer.positions, vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
+        assert_eq!(buffer.lifetimes, vec![10.0, 10.0]);
+        assert_eq!(buffer.capacity(), capacity);
+
+        buffer.spawn_batch(&[3.0, 0.0, 0.0], &[0.0; 3], &[5.0]).unwrap();
+        assert_eq!(buffer.len(), 3);
+        assert_eq!(buffer.capacity(), capacity);
     }
 
     #[test]
