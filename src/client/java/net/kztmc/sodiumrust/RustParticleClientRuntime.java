@@ -213,7 +213,7 @@ public final class RustParticleClientRuntime {
             velocities[offset] = (float) Math.cos(angle) * speed;
             velocities[offset + 1] = 2.5f + (i % 5) * 0.35f;
             velocities[offset + 2] = (float) Math.sin(angle) * speed;
-            lifetimes[i] = 4.0f;
+            lifetimes[i] = 60.0f;
         }
         return new float[][] { positions, velocities, lifetimes };
     }
