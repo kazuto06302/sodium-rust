@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "net.kztmc.sodiumrust.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "client.LevelRendererMixin",
+    "client.GameRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
