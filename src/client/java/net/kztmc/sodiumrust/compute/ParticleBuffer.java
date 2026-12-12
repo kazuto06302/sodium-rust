@@ -57,17 +57,42 @@ public final class ParticleBuffer implements AutoCloseable {
 
     /** Appends a batch. Each particle starts with age zero. */
     public synchronized void spawnBatch(float[] positions, float[] velocities, float[] lifetimes) {
+        validateSpawnArrays(positions, velocities, lifetimes);
+        int required = Math.addExact(particleCount, lifetimes.length);
+        ensureCapacity(required);
+        int status = NativeBridge.nativeSpawnParticles(requireOpen(), positions, velocities, lifetimes);
+        checkStatus("spawn", status);
+        particleCount = required;
+    }
+
+    /**
+     * Appends a batch and returns the exact stable IDs assigned to those particles.
+     *
+     * The append and ID snapshot run under the same wrapper lock, preventing
+     * another operation through this ParticleBuffer from changing the tail
+     * between spawning and retrieving the IDs.
+     */
+    public synchronized long[] spawnBatchAndGetIds(
+            float[] positions,
+            float[] velocities,
+            float[] lifetimes
+    ) {
+        validateSpawnArrays(positions, velocities, lifetimes);
+        int previousCount = particleCount;
+        spawnBatch(positions, velocities, lifetimes);
+
+        long[] allIds = new long[particleCount];
+        downloadParticleIds(allIds);
+        return java.util.Arrays.copyOfRange(allIds, previousCount, particleCount);
+    }
+
+    private static void validateSpawnArrays(float[] positions, float[] velocities, float[] lifetimes) {
         if (positions == null || velocities == null || lifetimes == null
                 || lifetimes.length > Integer.MAX_VALUE / 3
                 || positions.length != lifetimes.length * 3
                 || velocities.length != lifetimes.length * 3) {
             throw new IllegalArgumentException("Particle spawn array lengths are inconsistent.");
         }
-        int required = Math.addExact(particleCount, lifetimes.length);
-        ensureCapacity(required);
-        int status = NativeBridge.nativeSpawnParticles(requireOpen(), positions, velocities, lifetimes);
-        checkStatus("spawn", status);
-        particleCount = required;
     }
 
     /** Returns the reserved capacity, measured in particles. */
@@ -97,7 +122,7 @@ public final class ParticleBuffer implements AutoCloseable {
     }
 
     /** Updates the Rust-owned buffer and returns the number of live particles. */
-    public int update(float deltaTime, float gravity) {
+    public synchronized int update(float deltaTime, float gravity) {
         int result = NativeBridge.nativeUpdateParticleBuffer(
                 requireOpen(), deltaTime, gravity
         );
@@ -157,7 +182,7 @@ public final class ParticleBuffer implements AutoCloseable {
     }
 
     /** Downloads stable IDs into a reusable array matching the current particle count. */
-    public void downloadParticleIds(long[] idsOut) {
+    public synchronized void downloadParticleIds(long[] idsOut) {
         if (idsOut == null || idsOut.length != particleCount) {
             throw new IllegalArgumentException("ID output length does not match the buffer.");
         }
