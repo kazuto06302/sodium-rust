@@ -24,6 +24,12 @@ public final class RustParticleClientRuntime {
     private static long maxRustComputeNanos;
     private static long javaSyncNanos;
     private static long maxJavaSyncNanos;
+    private static long snapshotDownloadNanos;
+    private static long maxSnapshotDownloadNanos;
+    private static long objectApplyNanos;
+    private static long maxObjectApplyNanos;
+    private static long reconcileNanos;
+    private static long maxReconcileNanos;
     private static int syncSamples;
 
     private RustParticleClientRuntime() {}
