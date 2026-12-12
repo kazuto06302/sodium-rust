@@ -59,6 +59,11 @@ public final class NativeBridge {
             float[] lifetimes
     );
 
+    public static native int nativeEnsureParticleBufferCapacity(
+            long handle,
+            int requiredCapacity
+    );
+
     public static native int nativeUpdateParticleBuffer(
             long handle,
             float deltaTime,

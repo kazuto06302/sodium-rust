@@ -4,16 +4,17 @@ import net.kztmc.sodiumrust.bridge.NativeBridge;
 
 /**
  * Java-side owner of an opaque Rust particle-buffer handle.
- *
- * The particle data itself remains owned by Rust between upload/download calls.
+ * Particle data remains owned by Rust between upload/download calls.
  */
 public final class ParticleBuffer implements AutoCloseable {
     private volatile long handle;
-    private final int particleCount;
+    private volatile int particleCount;
+    private volatile int capacity;
 
     private ParticleBuffer(long handle, int particleCount) {
         this.handle = handle;
         this.particleCount = particleCount;
+        this.capacity = particleCount;
     }
 
     public static ParticleBuffer create(
@@ -23,17 +24,12 @@ public final class ParticleBuffer implements AutoCloseable {
             float[] lifetimes
     ) {
         validateArrays(positions, velocities, ages, lifetimes);
-
         long handle = NativeBridge.nativeCreateParticleBuffer(
                 positions, velocities, ages, lifetimes
         );
-
         if (handle <= 0L) {
-            throw new IllegalStateException(
-                    "Rust failed to create the particle buffer."
-            );
+            throw new IllegalStateException("Rust failed to create the particle buffer.");
         }
-
         return new ParticleBuffer(handle, ages.length);
     }
 
@@ -41,72 +37,79 @@ public final class ParticleBuffer implements AutoCloseable {
         return particleCount;
     }
 
-    /**
-     * Updates the Rust-owned buffer. Returns the number of particles updated.
-     */
-    public int update(float deltaTime, float gravity) {
-        long currentHandle = requireOpen();
-        int result = NativeBridge.nativeUpdateParticleBuffer(
-                currentHandle, deltaTime, gravity
-        );
+    /** Returns the reserved capacity, measured in particles. */
+    public int capacity() {
+        return capacity;
+    }
 
+    /**
+     * Reserves storage for at least requiredCapacity particles without
+     * changing the current particle count or existing particle data.
+     */
+    public synchronized void ensureCapacity(int requiredCapacity) {
+        if (requiredCapacity < 0 || requiredCapacity < particleCount) {
+            throw new IllegalArgumentException(
+                    "Capacity must be non-negative and at least the current particle count."
+            );
+        }
+        if (requiredCapacity <= capacity) {
+            return;
+        }
+
+        int status = NativeBridge.nativeEnsureParticleBufferCapacity(
+                requireOpen(), requiredCapacity
+        );
+        checkStatus("ensure capacity", status);
+        capacity = requiredCapacity;
+    }
+
+    /** Updates the Rust-owned buffer and returns the number of live particles. */
+    public int update(float deltaTime, float gravity) {
+        int result = NativeBridge.nativeUpdateParticleBuffer(
+                requireOpen(), deltaTime, gravity
+        );
         if (result < 0) {
             throw nativeFailure("update", result);
         }
-
         return result;
     }
 
     /**
-     * Replaces the complete Rust-side data. The particle count may change.
-     * This ParticleBuffer's particleCount remains the original count, so create
-     * a new ParticleBuffer if the count changes.
+     * Replaces all particle data. The particle count may change; reserved
+     * capacity is retained and expanded automatically when needed.
      */
-    public void upload(
+    public synchronized void upload(
             float[] positions,
             float[] velocities,
             float[] ages,
             float[] lifetimes
     ) {
         validateArrays(positions, velocities, ages, lifetimes);
-
-        if (ages.length != particleCount) {
-            throw new IllegalArgumentException(
-                    "Particle count cannot change through this wrapper. Create a new buffer."
-            );
-        }
-
-        int result = NativeBridge.nativeUploadParticles(
+        int status = NativeBridge.nativeUploadParticles(
                 requireOpen(), positions, velocities, ages, lifetimes
         );
-
-        checkStatus("upload", result);
+        checkStatus("upload", status);
+        particleCount = ages.length;
+        capacity = Math.max(capacity, particleCount);
     }
 
-    /**
-     * Downloads positions, velocities and ages from Rust into Java arrays.
-     * Output arrays must have exactly the buffer's expected lengths.
-     */
-    public void download(
-            float[] positions,
-            float[] velocities,
-            float[] ages
-    ) {
+    /** Downloads positions, velocities and ages for the current particle count. */
+    public void download(float[] positions, float[] velocities, float[] ages) {
         if (positions == null || velocities == null || ages == null) {
             throw new IllegalArgumentException("Output arrays must not be null.");
         }
 
-        if (positions.length != particleCount * 3
-                || velocities.length != particleCount * 3
-                || ages.length != particleCount) {
+        int count = particleCount;
+        if (positions.length != count * 3
+                || velocities.length != count * 3
+                || ages.length != count) {
             throw new IllegalArgumentException("Output array lengths do not match the buffer.");
         }
 
-        int result = NativeBridge.nativeDownloadParticles(
+        int status = NativeBridge.nativeDownloadParticles(
                 requireOpen(), positions, velocities, ages
         );
-
-        checkStatus("download", result);
+        checkStatus("download", status);
     }
 
     @Override
@@ -115,13 +118,12 @@ public final class ParticleBuffer implements AutoCloseable {
         if (currentHandle == 0L) {
             return;
         }
-
-        // Mark closed first, making repeated close() calls harmless.
         handle = 0L;
 
-        int result = NativeBridge.nativeDestroyParticleBuffer(currentHandle);
-        if (result != 0) {
-            throw nativeFailure("destroy", result);
+        int status = NativeBridge.nativeDestroyParticleBuffer(currentHandle);
+        // Shutdown clears the registry; closing a Java wrapper afterwards is harmless.
+        if (status != 0 && status != -5) {
+            throw nativeFailure("destroy", status);
         }
     }
 
@@ -142,7 +144,6 @@ public final class ParticleBuffer implements AutoCloseable {
         if (positions == null || velocities == null || ages == null || lifetimes == null) {
             throw new IllegalArgumentException("Particle arrays must not be null.");
         }
-
         if (ages.length > Integer.MAX_VALUE / 3
                 || positions.length != ages.length * 3
                 || velocities.length != ages.length * 3
@@ -163,18 +164,10 @@ public final class ParticleBuffer implements AutoCloseable {
         );
     }
 
-    /**
-     * Benchmark-only update.
-     *
-     * Returns:
-     * [0] Rust computation time in nanoseconds
-     * [1] Active particle count
-     */
+    /** Benchmark-only update: [compute time in ns, active particle count]. */
     public long[] benchmarkUpdate(float deltaTime, float gravity) {
         return NativeBridge.nativeBenchmarkParticleBufferUpdate(
-                requireOpen(),
-                deltaTime,
-                gravity
+                requireOpen(), deltaTime, gravity
         );
     }
 }

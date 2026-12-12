@@ -3,7 +3,7 @@ use jni::sys::{jfloat, jint, jlong};
 use jni::JNIEnv;
 use rayon::prelude::*;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
@@ -22,13 +22,46 @@ const STATUS_INVALID_ARGUMENT: jint = -3;
 const STATUS_JNI_ERROR: jint = -4;
 const STATUS_INVALID_HANDLE: jint = -5;
 const STATUS_INTERNAL_ERROR: jint = -6;
+const STATUS_ALLOCATION_FAILED: jint = -7;
 
 // ============================================================
 // Runtime state and native particle memory
 // ============================================================
 
-static INITIALIZED: AtomicBool = AtomicBool::new(false);
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
+
+struct RuntimeState {
+    initialized: bool,
+    buffers: HashMap<jlong, SharedBuffer>,
+}
+
+impl RuntimeState {
+    fn new() -> Self {
+        Self { initialized: false, buffers: HashMap::new() }
+    }
+
+    fn register(&mut self, handle: jlong, buffer: ParticleBuffer) -> bool {
+        if !self.initialized || handle <= 0 {
+            return false;
+        }
+        self.buffers.insert(handle, Arc::new(Mutex::new(buffer)));
+        true
+    }
+}
+
+static RUNTIME_STATE: OnceLock<Mutex<RuntimeState>> = OnceLock::new();
+
+fn runtime_state() -> &'static Mutex<RuntimeState> {
+    RUNTIME_STATE.get_or_init(|| Mutex::new(RuntimeState::new()))
+}
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn is_initialized() -> bool {
+    lock_unpoisoned(runtime_state()).initialized
+}
 
 struct ParticleBuffer {
     positions: Vec<f32>,
@@ -40,6 +73,54 @@ struct ParticleBuffer {
 impl ParticleBuffer {
     fn len(&self) -> usize {
         self.ages.len()
+    }
+
+    /// Capacity is measured in particles, not float elements.
+    fn capacity(&self) -> usize {
+        (self.positions.capacity() / 3)
+            .min(self.velocities.capacity() / 3)
+            .min(self.ages.capacity())
+            .min(self.lifetimes.capacity())
+    }
+
+    /// Reserves enough storage without changing the logical particle count.
+    fn ensure_capacity(&mut self, required: usize) -> Result<(), ()> {
+        if required < self.len() {
+            return Err(());
+        }
+        if required <= self.capacity() {
+            return Ok(());
+        }
+
+        let vector_required = required.checked_mul(3).ok_or(())?;
+        self.positions
+            .try_reserve(vector_required.saturating_sub(self.positions.len()))
+            .map_err(|_| ())?;
+        self.velocities
+            .try_reserve(vector_required.saturating_sub(self.velocities.len()))
+            .map_err(|_| ())?;
+        self.ages
+            .try_reserve(required.saturating_sub(self.ages.len()))
+            .map_err(|_| ())?;
+        self.lifetimes
+            .try_reserve(required.saturating_sub(self.lifetimes.len()))
+            .map_err(|_| ())?;
+        Ok(())
+    }
+
+    /// Replaces logical contents while retaining any previously reserved capacity.
+    fn replace_data(&mut self, replacement: ParticleBuffer) -> Result<(), ()> {
+        self.ensure_capacity(replacement.len())?;
+
+        self.positions.clear();
+        self.positions.extend_from_slice(&replacement.positions);
+        self.velocities.clear();
+        self.velocities.extend_from_slice(&replacement.velocities);
+        self.ages.clear();
+        self.ages.extend_from_slice(&replacement.ages);
+        self.lifetimes.clear();
+        self.lifetimes.extend_from_slice(&replacement.lifetimes);
+        Ok(())
     }
 
     fn update(&mut self, delta_time: f32, gravity: f32) -> usize {
@@ -59,17 +140,6 @@ impl ParticleBuffer {
 }
 
 type SharedBuffer = Arc<Mutex<ParticleBuffer>>;
-type BufferRegistry = Mutex<HashMap<jlong, SharedBuffer>>;
-
-static BUFFER_REGISTRY: OnceLock<BufferRegistry> = OnceLock::new();
-
-fn registry() -> &'static BufferRegistry {
-    BUFFER_REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
 
 fn next_handle() -> Option<jlong> {
     let value = NEXT_HANDLE
@@ -77,34 +147,39 @@ fn next_handle() -> Option<jlong> {
             current.checked_add(1).filter(|next| *next <= jlong::MAX as u64)
         })
         .ok()?;
-
     if value == 0 || value > jlong::MAX as u64 {
         return None;
     }
-
     Some(value as jlong)
 }
 
+/// Registration and runtime state share one lock, closing the create/shutdown race.
 fn register_buffer(buffer: ParticleBuffer) -> Option<jlong> {
     let handle = next_handle()?;
-    lock_unpoisoned(registry()).insert(handle, Arc::new(Mutex::new(buffer)));
+    let mut state = lock_unpoisoned(runtime_state());
+    if !state.register(handle, buffer) {
+        return None;
+    }
     Some(handle)
 }
 
-fn get_buffer(handle: jlong) -> Option<SharedBuffer> {
+fn get_buffer(handle: jlong) -> Result<SharedBuffer, jint> {
     if handle <= 0 {
-        return None;
+        return Err(STATUS_INVALID_HANDLE);
     }
 
-    lock_unpoisoned(registry()).get(&handle).cloned()
+    let state = lock_unpoisoned(runtime_state());
+    if !state.initialized {
+        return Err(STATUS_NOT_INITIALIZED);
+    }
+    state.buffers.get(&handle).cloned().ok_or(STATUS_INVALID_HANDLE)
 }
 
 fn remove_buffer(handle: jlong) -> bool {
     if handle <= 0 {
         return false;
     }
-
-    lock_unpoisoned(registry()).remove(&handle).is_some()
+    lock_unpoisoned(runtime_state()).buffers.remove(&handle).is_some()
 }
 
 // ============================================================
@@ -121,7 +196,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeIniti
         return STATUS_PROTOCOL_MISMATCH;
     }
 
-    INITIALIZED.store(true, Ordering::SeqCst);
+    lock_unpoisoned(runtime_state()).initialized = true;
     STATUS_SUCCESS
 }
 
@@ -139,7 +214,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeProbe
     yaw: jfloat,
     pitch: jfloat,
 ) -> JFloatArray<'local> {
-    if !INITIALIZED.load(Ordering::SeqCst) {
+    if !is_initialized() {
         return empty_float_array(env);
     }
 
@@ -281,12 +356,37 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUploa
     };
 
     let shared = match get_buffer(handle) {
-        Some(buffer) => buffer,
-        None => return STATUS_INVALID_HANDLE,
+        Ok(buffer) => buffer,
+        Err(status) => return status,
     };
 
-    *lock_unpoisoned(&shared) = buffer;
+    if lock_unpoisoned(&shared).replace_data(buffer).is_err() {
+        return STATUS_ALLOCATION_FAILED;
+    }
     STATUS_SUCCESS
+}
+
+/// Reserves storage for at least required_capacity particles.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeEnsureParticleBufferCapacity(
+    _env: JNIEnv,
+    _class: JClass,
+    handle: jlong,
+    required_capacity: jint,
+) -> jint {
+    if required_capacity < 0 {
+        return STATUS_INVALID_ARGUMENT;
+    }
+
+    let shared = match get_buffer(handle) {
+        Ok(buffer) => buffer,
+        Err(status) => return status,
+    };
+
+    match lock_unpoisoned(&shared).ensure_capacity(required_capacity as usize) {
+        Ok(()) => STATUS_SUCCESS,
+        Err(()) => STATUS_ALLOCATION_FAILED,
+    }
 }
 
 /// Updates the Rust-owned buffer without transferring particle arrays.
@@ -307,8 +407,8 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeUpdat
     }
 
     let shared = match get_buffer(handle) {
-        Some(buffer) => buffer,
-        None => return STATUS_INVALID_HANDLE,
+        Ok(buffer) => buffer,
+        Err(status) => return status,
     };
 
     let mut buffer = lock_unpoisoned(&shared);
@@ -332,8 +432,8 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     }
 
     let shared = match get_buffer(handle) {
-        Some(buffer) => buffer,
-        None => return STATUS_INVALID_HANDLE,
+        Ok(buffer) => buffer,
+        Err(status) => return status,
     };
 
     let buffer = lock_unpoisoned(&shared);
@@ -392,8 +492,9 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeShutd
     _env: JNIEnv,
     _class: JClass,
 ) {
-    INITIALIZED.store(false, Ordering::SeqCst);
-    lock_unpoisoned(registry()).clear();
+    let mut state = lock_unpoisoned(runtime_state());
+    state.initialized = false;
+    state.buffers.clear();
 }
 
 // ============================================================
@@ -659,11 +760,11 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBench
     }
 
     let shared = match get_buffer(handle) {
-        Some(buffer) => buffer,
-        None => {
+        Ok(buffer) => buffer,
+        Err(status) => {
             return create_benchmark_result(
                 &mut env,
-                STATUS_INVALID_HANDLE as jlong,
+                status as jlong,
                 0,
             );
         }
@@ -809,6 +910,62 @@ mod tests {
     }
 
     #[test]
+    fn runtime_state_refuses_buffer_registration_when_stopped() {
+        let mut state = RuntimeState::new();
+        let buffer = ParticleBuffer {
+            positions: vec![],
+            velocities: vec![],
+            ages: vec![],
+            lifetimes: vec![],
+        };
+        assert!(!state.register(1, buffer));
+        assert!(state.buffers.is_empty());
+    }
+
+    #[test]
+    fn particle_buffer_capacity_grows_without_changing_particle_count_or_data() {
+        let mut buffer = ParticleBuffer {
+            positions: vec![1.0, 2.0, 3.0],
+            velocities: vec![4.0, 5.0, 6.0],
+            ages: vec![0.25],
+            lifetimes: vec![10.0],
+        };
+
+        buffer.ensure_capacity(128).expect("capacity growth should succeed");
+        assert_eq!(buffer.len(), 1);
+        assert!(buffer.capacity() >= 128);
+        assert_eq!(buffer.positions, vec![1.0, 2.0, 3.0]);
+        assert_eq!(buffer.velocities, vec![4.0, 5.0, 6.0]);
+        assert_eq!(buffer.ages, vec![0.25]);
+        assert_eq!(buffer.lifetimes, vec![10.0]);
+    }
+
+    #[test]
+    fn replacing_particle_data_retains_reserved_capacity() {
+        let mut buffer = ParticleBuffer {
+            positions: vec![0.0; 30],
+            velocities: vec![1.0; 30],
+            ages: vec![0.0; 10],
+            lifetimes: vec![10.0; 10],
+        };
+        buffer.ensure_capacity(64).expect("capacity growth should succeed");
+        let reserved = buffer.capacity();
+
+        let replacement = ParticleBuffer {
+            positions: vec![2.0, 3.0, 4.0],
+            velocities: vec![5.0, 6.0, 7.0],
+            ages: vec![0.5],
+            lifetimes: vec![20.0],
+        };
+        buffer.replace_data(replacement).expect("replacement should succeed");
+
+        assert_eq!(buffer.len(), 1);
+        assert_eq!(buffer.capacity(), reserved);
+        assert_eq!(buffer.positions, vec![2.0, 3.0, 4.0]);
+        assert_eq!(buffer.ages, vec![0.5]);
+    }
+
+    #[test]
     fn native_buffer_registry_round_trip() {
         let buffer = ParticleBuffer {
             positions: vec![0.0, 0.0, 0.0],
@@ -817,6 +974,7 @@ mod tests {
             lifetimes: vec![10.0],
         };
 
+        lock_unpoisoned(runtime_state()).initialized = true;
         let handle = register_buffer(buffer).expect("handle should be allocated");
         let shared = get_buffer(handle).expect("buffer should exist");
         {
@@ -827,7 +985,10 @@ mod tests {
         }
 
         assert!(remove_buffer(handle));
-        assert!(get_buffer(handle).is_none());
+        assert!(get_buffer(handle).is_err());
         assert!(!remove_buffer(handle));
+        let mut state = lock_unpoisoned(runtime_state());
+        state.initialized = false;
+        state.buffers.clear();
     }
 }
