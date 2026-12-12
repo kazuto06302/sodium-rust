@@ -93,6 +93,16 @@ public final class NativeBridge {
             long[] idsOut
     );
 
+    /**
+     * Downloads only render-relevant state: packed xyz positions and ages.
+     * Output arrays may be larger than the active count; only active prefixes are written.
+     */
+    public static native int nativeDownloadParticleRenderSnapshot(
+            long handle,
+            float[] positionsOut,
+            float[] agesOut
+    );
+
     /** Downloads stable particle IDs in the same order as the particle data arrays. */
     public static native int nativeDownloadParticleIds(long handle, long[] idsOut);
 
