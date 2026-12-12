@@ -124,8 +124,9 @@ public final class RustParticleManager {
                 }
 
                 if (nativeIndex < count && ids[nativeIndex] == trackedId) {
+                    // Ordered reconciliation uses nativeIndexScratch directly, so
+                    // the fallback path's last-seen serial is unnecessary here.
                     nativeIndexScratch[trackedIndex] = nativeIndex;
-                    orderedParticles[trackedIndex].markSeen(currentUpdate);
                     nativeIndex++;
                 } else {
                     nativeIndexScratch[trackedIndex] = -1;
