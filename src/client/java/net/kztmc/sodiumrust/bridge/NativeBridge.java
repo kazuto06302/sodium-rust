@@ -81,6 +81,18 @@ public final class NativeBridge {
             float[] agesOut
     );
 
+    /**
+     * Downloads particle state and stable IDs in one JNI call.
+     * All output arrays may be larger than the active particle count.
+     */
+    public static native int nativeDownloadParticleSnapshot(
+            long handle,
+            float[] positionsOut,
+            float[] velocitiesOut,
+            float[] agesOut,
+            long[] idsOut
+    );
+
     /** Downloads stable particle IDs in the same order as the particle data arrays. */
     public static native int nativeDownloadParticleIds(long handle, long[] idsOut);
 
