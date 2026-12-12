@@ -165,7 +165,7 @@ public final class RustParticleRenderer {
 
         Minecraft minecraft = Minecraft.getInstance();
         var particleAtlas = minecraft.getAtlasManager()
-                .getAtlasOrThrow(TextureAtlas.LOCATION_PARTICLES);
+                .getAtlasOrThrow(Identifier.withDefaultNamespace("particles"));
         var lightmapSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 
         GpuBufferSlice dynamicTransforms = RenderSystem.getDynamicUniforms().writeTransform(
