@@ -225,7 +225,7 @@ public final class RustParticleManager {
 
         double divisor = profileTicks * 1_000_000.0;
         SodiumRustClient.LOGGER.info(
-                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, stateProfileSamples={}, samples={} ticks",
+                "Rust particle sync profile: active={}, tracked={}, snapshotAvg={} ms, mapLookupAndMarkSeenAvg={} ms, stateApplyAvg={} ms, reconcileAvg={} ms, objectApplyAvg={} ms, syncAvg={} ms, snapshotMax={} ms, mapLookupAndMarkSeenMax={} ms, stateApplyMax={} ms, reconcileMax={} ms, objectApplyMax={} ms, syncMax={} ms, samples={} ticks",
                 activeCount, particlesById.size(),
                 formatMs(profileSnapshotSum / divisor),
                 formatMs(profileMapLookupAndMarkSeenSum / divisor),
