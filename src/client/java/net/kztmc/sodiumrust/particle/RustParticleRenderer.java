@@ -31,8 +31,7 @@ import org.joml.Vector4f;
  */
 public final class RustParticleRenderer {
     private static final RenderPipeline PIPELINE = RenderPipelines.DEBUG_FILLED_BOX;
-    private static final StagedVertexBuffer STAGED_BUFFER =
-            new StagedVertexBuffer(() -> "Sodium-Rust particle buffer", RenderType.SMALL_BUFFER_SIZE);
+    private static StagedVertexBuffer stagedBuffer;
 
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
@@ -49,9 +48,16 @@ public final class RustParticleRenderer {
     private RustParticleRenderer() {}
 
     public static void initialize() {
+        if (stagedBuffer != null) {
+            return;
+        }
+        stagedBuffer = new StagedVertexBuffer(
+                () -> "Sodium-Rust particle buffer",
+                RenderType.SMALL_BUFFER_SIZE
+        );
         LevelExtractionEvents.END_EXTRACTION.register(RustParticleRenderer::extract);
         LevelRenderEvents.BEFORE_RENDER_PASS.register(RustParticleRenderer::prepare);
-        LevelRenderEvents.END_MAIN.register(ignored -> STAGED_BUFFER.endFrame());
+        LevelRenderEvents.END_MAIN.register(ignored -> stagedBuffer.endFrame());
     }
 
     private static void extract(LevelExtractionContext context) {
@@ -65,6 +71,9 @@ public final class RustParticleRenderer {
 
     private static void prepare(LevelTerrainRenderContext context) {
         pendingDraw = null;
+        if (stagedBuffer == null) {
+            return;
+        }
         if (extractedCount <= 0) {
             return;
         }
@@ -76,7 +85,7 @@ public final class RustParticleRenderer {
         }
 
         PrimitiveTopology topology = pipeline.getPrimitiveTopology();
-        StagedVertexBuffer.Draw draw = STAGED_BUFFER.appendDraw(
+        StagedVertexBuffer.Draw draw = stagedBuffer.appendDraw(
                 format,
                 topology,
                 topology == PrimitiveTopology.QUADS
@@ -92,7 +101,7 @@ public final class RustParticleRenderer {
         camera.orientation.transform(RIGHT);
         camera.orientation.transform(UP);
 
-        VertexConsumer vertices = STAGED_BUFFER.getVertexBuilder(draw);
+        VertexConsumer vertices = stagedBuffer.getVertexBuilder(draw);
         float[] positions = SNAPSHOT.positions();
         float[] ages = SNAPSHOT.ages();
 
@@ -127,17 +136,20 @@ public final class RustParticleRenderer {
                     .setColor(0.25f, 0.78f, 1.0f, alpha);
         }
 
-        STAGED_BUFFER.upload();
+        stagedBuffer.upload();
         pendingDraw = draw;
     }
 
     public static void draw(RenderPass renderPass) {
+        if (stagedBuffer == null) {
+            return;
+        }
         StagedVertexBuffer.Draw draw = pendingDraw;
         if (draw == null) {
             return;
         }
 
-        StagedVertexBuffer.ExecuteInfo info = STAGED_BUFFER.getExecuteInfo(draw);
+        StagedVertexBuffer.ExecuteInfo info = stagedBuffer.getExecuteInfo(draw);
         if (info == null) {
             return;
         }
@@ -162,7 +174,10 @@ public final class RustParticleRenderer {
     }
 
     public static void close() {
-        STAGED_BUFFER.close();
+        if (stagedBuffer != null) {
+            stagedBuffer.close();
+            stagedBuffer = null;
+        }
         pendingDraw = null;
         extractedCount = 0;
     }
