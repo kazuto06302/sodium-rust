@@ -113,6 +113,24 @@ final class LongParticleMap {
         return page.values[particleIndex];
     }
 
+    boolean remove(long key) {
+        if (key <= 0L) return false;
+
+        long pageIndex = key >>> PAGE_SHIFT;
+        long segmentKey = pageIndex >>> SEGMENT_PAGE_SHIFT;
+        Segment segment = segmentForLookup(segmentKey);
+        if (segment == null) return false;
+
+        Page page = segment.pages[(int) (pageIndex & SEGMENT_PAGE_MASK)];
+        if (page == null) return false;
+
+        int particleIndex = (int) (key & PAGE_MASK);
+        if (page.values[particleIndex] == null) return false;
+
+        removeAt(page, particleIndex);
+        return true;
+    }
+
     void removeAt(Page page, int particleIndex) {
         RustManagedParticle existing = page.values[particleIndex];
         if (existing == null) return;
