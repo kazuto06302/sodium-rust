@@ -175,6 +175,33 @@ public final class ParticleBuffer implements AutoCloseable {
     }
 
     /**
+     * Downloads positions, velocities, ages and stable IDs in a single JNI call.
+     * Output arrays may be larger than the active count; only their active prefixes are written.
+     */
+    public synchronized void downloadSnapshot(
+            float[] positionsOut,
+            float[] velocitiesOut,
+            float[] agesOut,
+            long[] idsOut
+    ) {
+        if (positionsOut == null || velocitiesOut == null || agesOut == null || idsOut == null) {
+            throw new IllegalArgumentException("Snapshot output arrays must not be null.");
+        }
+        int count = particleCount;
+        int vectorLength = Math.multiplyExact(count, 3);
+        if (positionsOut.length < vectorLength
+                || velocitiesOut.length < vectorLength
+                || agesOut.length < count
+                || idsOut.length < count) {
+            throw new IllegalArgumentException("Snapshot output arrays are smaller than the active particle count.");
+        }
+        int status = NativeBridge.nativeDownloadParticleSnapshot(
+                requireOpen(), positionsOut, velocitiesOut, agesOut, idsOut
+        );
+        checkStatus("download snapshot", status);
+    }
+
+    /**
      * Downloads stable particle IDs in the current compacted buffer order.
      * IDs remain unchanged when earlier particles expire and the buffer compacts.
      */
