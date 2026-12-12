@@ -18,7 +18,6 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
@@ -104,7 +103,7 @@ public final class RustParticleRenderer {
         camera.orientation.transform(UP);
 
         TextureAtlasSprite sprite = Minecraft.getInstance().getAtlasManager()
-                .getAtlasOrThrow(TextureAtlas.LOCATION_PARTICLES)
+                .getAtlasOrThrow(Identifier.withDefaultNamespace("particles"))
                 .getSprite(TEST_SPRITE_ID);
         float u0 = sprite.getU0();
         float u1 = sprite.getU1();
