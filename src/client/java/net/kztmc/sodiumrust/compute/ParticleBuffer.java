@@ -152,17 +152,20 @@ public final class ParticleBuffer implements AutoCloseable {
         capacity = Math.max(capacity, particleCount);
     }
 
-    /** Downloads positions, velocities and ages for the current particle count. */
-    public void download(float[] positions, float[] velocities, float[] ages) {
+    /**
+     * Downloads positions, velocities and ages into reusable output arrays.
+     * Arrays may be larger than the live particle count; only the active prefix is written.
+     */
+    public synchronized void download(float[] positions, float[] velocities, float[] ages) {
         if (positions == null || velocities == null || ages == null) {
             throw new IllegalArgumentException("Output arrays must not be null.");
         }
 
         int count = particleCount;
-        if (positions.length != count * 3
-                || velocities.length != count * 3
-                || ages.length != count) {
-            throw new IllegalArgumentException("Output array lengths do not match the buffer.");
+        if (positions.length < count * 3
+                || velocities.length < count * 3
+                || ages.length < count) {
+            throw new IllegalArgumentException("Output arrays are smaller than the active particle count.");
         }
 
         int status = NativeBridge.nativeDownloadParticles(
@@ -181,10 +184,13 @@ public final class ParticleBuffer implements AutoCloseable {
         return ids;
     }
 
-    /** Downloads stable IDs into a reusable array matching the current particle count. */
+    /**
+     * Downloads stable IDs into a reusable output array. Arrays may be larger
+     * than the live count; only the active prefix is written.
+     */
     public synchronized void downloadParticleIds(long[] idsOut) {
-        if (idsOut == null || idsOut.length != particleCount) {
-            throw new IllegalArgumentException("ID output length does not match the buffer.");
+        if (idsOut == null || idsOut.length < particleCount) {
+            throw new IllegalArgumentException("ID output array is smaller than the active particle count.");
         }
         int status = NativeBridge.nativeDownloadParticleIds(requireOpen(), idsOut);
         checkStatus("download particle IDs", status);
