@@ -106,10 +106,9 @@ Collected on 2026-12-12 after replacing the per-tick `HashSet<Long>` with per-pa
 
 ## Updated next steps
 
-1. Reduce JNI download calls by retrieving particle state and stable IDs in one native call.
-2. Re-measure Java sync time at 10,000 particles.
-3. Add the planned configurable settings system (particle limits, parallel threshold, gravity, lifetime, size/color, spawn rate and benchmark/debug logging).
-4. Prototype dedicated GPU batch rendering and compare frame time against vanilla ParticleEngine.
+1. Re-measure the combined JNI snapshot download at 10,000 particles and verify that IDs remain aligned with state after particle expiry/compaction.
+2. Add the planned configurable settings system (particle limits, parallel threshold, gravity, lifetime, size/color, spawn rate and benchmark/debug logging).
+3. Prototype dedicated GPU batch rendering and compare frame time against vanilla ParticleEngine.
 
 
 ### Additional repeat session — 10,000 particles
@@ -126,3 +125,7 @@ A second session was collected on 2026-12-12 with the same HashSet-free implemen
 | **Highest observed maximum** | — | **0.1666** | — | **36.2461** | — |
 
 The first run contains a large Java-sync outlier (36.2461 ms maximum), which raises the session mean. Excluding that first run, the remaining three Java-sync averages have a mean of **1.2502 ms**. This is useful as a view of steady-state behavior, but the outlier must remain in the recorded results rather than being discarded.
+
+## Combined JNI snapshot implementation
+
+The download path now uses one JNI entry point to copy positions, velocities, ages and stable 64-bit IDs while holding a single native buffer lock. The previous individual download methods remain available, while the active manager path calls the combined snapshot method. The benchmark's `javaSync` interval includes this combined JNI call and the existing Java object synchronization/reconciliation work. Performance improvement is not assumed until measured on the same 10,000-particle workload.
