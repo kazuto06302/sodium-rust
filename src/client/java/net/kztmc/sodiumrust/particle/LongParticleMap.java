@@ -155,12 +155,11 @@ final class LongParticleMap {
     }
 
     private static int hash(long key) {
-        long mixed = key;
-        mixed ^= mixed >>> 33;
-        mixed *= 0xff51afd7ed558ccdL;
-        mixed ^= mixed >>> 33;
-        mixed *= 0xc4ceb9fe1a85ec53L;
-        mixed ^= mixed >>> 33;
-        return (int) mixed;
+        // Native particle IDs are positive and monotonically allocated. An odd
+        // multiplicative hash permutes the low bits, which are used by the
+        // power-of-two table, without the cost of a full 64-bit avalanche mix.
+        // Linear probing still handles gaps and collisions; IDs are never
+        // assumed to be contiguous or reused.
+        return (int) (key * 0x9E3779B97F4A7C15L);
     }
 }
