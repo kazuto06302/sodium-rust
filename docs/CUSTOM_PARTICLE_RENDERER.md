@@ -39,12 +39,13 @@ Move Rust-managed particles off Minecraft's per-particle `Particle` object path 
 - [x] Add an opt-in render test that simulates particles in Rust without creating Minecraft `Particle` instances.
 - [x] Extract the Rust position/age snapshot during `LevelExtractionEvents.END_EXTRACTION`.
 - [x] Build camera-facing quads into a reusable `StagedVertexBuffer`.
-- [x] Submit the test geometry after the classic translucent-terrain group through Minecraft's built-in `RenderPipelines.DEBUG_FILLED_BOX` pipeline.
+- [x] Submit the test geometry after the classic translucent-terrain group through Minecraft's built-in `RenderPipelines.TRANSLUCENT_PARTICLE` pipeline.
 - [x] Keep the existing ParticleEngine-backed benchmark path unchanged.
 - [x] Replace the solid-color debug quads with a test sprite from the Minecraft particle atlas using the standard translucent particle pipeline.
+- [x] Download each particle's actual lifetime and base fade-out on normalized remaining lifetime rather than a hard-coded 60-second value.
 - [ ] Validate the pass hook under Sodium and Iris, including OIT paths.
 
-The current prototype is intentionally a render-path smoke test, not yet a full visual replacement for Minecraft particles. Run `/sodiumrust renderer test <count>` (1–100,000) to spawn camera-facing quads using the `minecraft:glitter_0` particle-atlas sprite, driven directly by the Rust buffer. Stop it with `/sodiumrust benchmark stop`. The normal `/sodiumrust benchmark rust` and `vanilla` commands continue to exercise the existing ParticleEngine paths.
+The current prototype is intentionally a render-path smoke test, not yet a full visual replacement for Minecraft particles. Its alpha now fades during the final 25% of each particle's actual lifetime. Run `/sodiumrust renderer test <count>` (1–100,000) to spawn camera-facing quads using the `minecraft:glitter_0` particle-atlas sprite, driven directly by the Rust buffer. Stop it with `/sodiumrust benchmark stop`. The normal `/sodiumrust benchmark rust` and `vanilla` commands continue to exercise the existing ParticleEngine paths.
 
 
 - Add an opt-in experimental renderer alongside the existing path.
