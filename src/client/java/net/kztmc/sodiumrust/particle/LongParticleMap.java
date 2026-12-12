@@ -1,40 +1,52 @@
 package net.kztmc.sodiumrust.particle;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+
 /**
- * Small primitive-long to particle hash table.
+ * Sparse, segmented index from stable native particle IDs to Java render objects.
  *
- * Uses open addressing to avoid boxing stable particle IDs into Long objects.
- * All operations are intended to run on the Minecraft client thread.
+ * IDs are globally allocated and monotonically increasing. A two-level page
+ * index lets consecutive IDs resolve through array accesses rather than a
+ * per-particle hash-table probe, while the segment map keeps large ID gaps
+ * sparse. All operations run on the Minecraft client thread.
  */
 final class LongParticleMap {
-    private static final byte EMPTY = 0;
-    private static final byte OCCUPIED = 1;
-    private static final byte DELETED = 2;
-    private static final int MIN_CAPACITY = 16;
-    private static final float LOAD_FACTOR = 0.65f;
+    private static final int PAGE_SHIFT = 8;
+    private static final int PAGE_SIZE = 1 << PAGE_SHIFT;
+    private static final int PAGE_MASK = PAGE_SIZE - 1;
 
-    private long[] keys = new long[MIN_CAPACITY];
-    private RustManagedParticle[] values = new RustManagedParticle[MIN_CAPACITY];
-    private byte[] states = new byte[MIN_CAPACITY];
+    // A segment contains 256 pages (65,536 particle IDs).
+    private static final int SEGMENT_PAGE_SHIFT = 8;
+    private static final int SEGMENT_PAGE_SIZE = 1 << SEGMENT_PAGE_SHIFT;
+    private static final int SEGMENT_PAGE_MASK = SEGMENT_PAGE_SIZE - 1;
+
+    private final Map<Long, Segment> segments = new HashMap<>();
+    private final ArrayList<Page> activePages = new ArrayList<>();
+
     private int size;
-    private int deleted;
-    private int threshold = (int) (MIN_CAPACITY * LOAD_FACTOR);
+    private long cachedSegmentKey = -1L;
+    private Segment cachedSegment;
 
     int size() {
         return size;
     }
 
-    int capacity() {
-        return states.length;
-    }
-
     boolean containsKey(long key) {
-        return findIndex(key) >= 0;
+        return get(key) != null;
     }
 
     RustManagedParticle get(long key) {
-        int index = findIndex(key);
-        return index < 0 ? null : values[index];
+        if (key <= 0L) return null;
+
+        long pageIndex = key >>> PAGE_SHIFT;
+        long segmentKey = pageIndex >>> SEGMENT_PAGE_SHIFT;
+        Segment segment = segmentForLookup(segmentKey);
+        if (segment == null) return null;
+
+        Page page = segment.pages[(int) (pageIndex & SEGMENT_PAGE_MASK)];
+        return page == null ? null : page.values[(int) (key & PAGE_MASK)];
     }
 
     void put(long key, RustManagedParticle value) {
@@ -45,121 +57,114 @@ final class LongParticleMap {
             throw new IllegalArgumentException("Particle value must not be null.");
         }
 
-        int existing = findIndex(key);
-        if (existing >= 0) {
-            values[existing] = value;
+        long pageIndex = key >>> PAGE_SHIFT;
+        long segmentKey = pageIndex >>> SEGMENT_PAGE_SHIFT;
+        int segmentPageIndex = (int) (pageIndex & SEGMENT_PAGE_MASK);
+        int particleIndex = (int) (key & PAGE_MASK);
+
+        Segment segment = segmentForLookup(segmentKey);
+        if (segment == null) {
+            segment = new Segment();
+            segments.put(segmentKey, segment);
+            cachedSegmentKey = segmentKey;
+            cachedSegment = segment;
+        }
+
+        Page page = segment.pages[segmentPageIndex];
+        if (page == null) {
+            page = new Page(segmentKey, segmentPageIndex);
+            segment.pages[segmentPageIndex] = page;
+            segment.pageCount++;
+            page.activeIndex = activePages.size();
+            activePages.add(page);
+        }
+
+        RustManagedParticle existing = page.values[particleIndex];
+        if (existing != null) {
+            page.values[particleIndex] = value;
             return;
         }
 
-        if (size + deleted + 1 > threshold) {
-            rehash(keys.length << 1);
-        }
-
-        int mask = keys.length - 1;
-        int index = hash(key) & mask;
-        int firstDeleted = -1;
-        while (states[index] != EMPTY) {
-            if (states[index] == DELETED && firstDeleted < 0) {
-                firstDeleted = index;
-            }
-            index = (index + 1) & mask;
-        }
-        if (firstDeleted >= 0) {
-            index = firstDeleted;
-            deleted--;
-        }
-
-        keys[index] = key;
-        values[index] = value;
-        states[index] = OCCUPIED;
+        page.values[particleIndex] = value;
+        page.size++;
         size++;
     }
 
-    boolean isOccupied(int index) {
-        return states[index] == OCCUPIED;
+    int activePageCount() {
+        return activePages.size();
     }
 
-    RustManagedParticle valueAt(int index) {
-        return values[index];
+    Page activePageAt(int index) {
+        return activePages.get(index);
     }
 
-    void removeAt(int index) {
-        if (states[index] != OCCUPIED) {
-            return;
-        }
-        values[index] = null;
-        states[index] = DELETED;
+    RustManagedParticle valueAt(Page page, int particleIndex) {
+        return page.values[particleIndex];
+    }
+
+    void removeAt(Page page, int particleIndex) {
+        RustManagedParticle existing = page.values[particleIndex];
+        if (existing == null) return;
+
+        page.values[particleIndex] = null;
+        page.size--;
         size--;
-        deleted++;
+
+        if (page.size != 0) return;
+
+        Segment segment = segments.get(page.segmentKey);
+        if (segment != null && segment.pages[page.segmentPageIndex] == page) {
+            segment.pages[page.segmentPageIndex] = null;
+            segment.pageCount--;
+            if (segment.pageCount == 0) {
+                segments.remove(page.segmentKey);
+                if (cachedSegmentKey == page.segmentKey) {
+                    cachedSegmentKey = -1L;
+                    cachedSegment = null;
+                }
+            }
+        }
+
+        int lastIndex = activePages.size() - 1;
+        Page lastPage = activePages.remove(lastIndex);
+        if (page.activeIndex != lastIndex) {
+            activePages.set(page.activeIndex, lastPage);
+            lastPage.activeIndex = page.activeIndex;
+        }
     }
 
     void clear() {
-        java.util.Arrays.fill(values, null);
-        java.util.Arrays.fill(states, EMPTY);
+        segments.clear();
+        activePages.clear();
         size = 0;
-        deleted = 0;
+        cachedSegmentKey = -1L;
+        cachedSegment = null;
     }
 
-    private int findIndex(long key) {
-        int mask = keys.length - 1;
-        int index = hash(key) & mask;
-        while (states[index] != EMPTY) {
-            if (states[index] == OCCUPIED && keys[index] == key) {
-                return index;
-            }
-            index = (index + 1) & mask;
-        }
-        return -1;
+    private Segment segmentForLookup(long segmentKey) {
+        if (cachedSegmentKey == segmentKey) return cachedSegment;
+
+        Segment segment = segments.get(segmentKey);
+        cachedSegmentKey = segmentKey;
+        cachedSegment = segment;
+        return segment;
     }
 
-    private void rehash(int requestedCapacity) {
-        if (requestedCapacity <= 0) {
-            throw new IllegalStateException("Particle map capacity limit reached.");
-        }
-        int capacity = MIN_CAPACITY;
-        while (capacity < requestedCapacity) {
-            if (capacity > (1 << 29)) {
-                throw new IllegalStateException("Particle map capacity limit reached.");
-            }
-            capacity <<= 1;
-        }
+    static final class Page {
+        private final long segmentKey;
+        private final int segmentPageIndex;
+        private final RustManagedParticle[] values = new RustManagedParticle[PAGE_SIZE];
+        private int size;
+        private int activeIndex;
 
-        long[] oldKeys = keys;
-        RustManagedParticle[] oldValues = values;
-        byte[] oldStates = states;
-
-        keys = new long[capacity];
-        values = new RustManagedParticle[capacity];
-        states = new byte[capacity];
-        size = 0;
-        deleted = 0;
-        threshold = (int) (capacity * LOAD_FACTOR);
-
-        for (int i = 0; i < oldStates.length; i++) {
-            if (oldStates[i] == OCCUPIED) {
-                insertRehashed(oldKeys[i], oldValues[i]);
-            }
+        private Page(long segmentKey, int segmentPageIndex) {
+            this.segmentKey = segmentKey;
+            this.segmentPageIndex = segmentPageIndex;
         }
     }
 
-    private void insertRehashed(long key, RustManagedParticle value) {
-        int mask = keys.length - 1;
-        int index = hash(key) & mask;
-        while (states[index] == OCCUPIED) {
-            index = (index + 1) & mask;
-        }
-        keys[index] = key;
-        values[index] = value;
-        states[index] = OCCUPIED;
-        size++;
-    }
-
-    private static int hash(long key) {
-        // Native particle IDs are positive and monotonically allocated. An odd
-        // multiplicative hash permutes the low bits, which are used by the
-        // power-of-two table, without the cost of a full 64-bit avalanche mix.
-        // Linear probing still handles gaps and collisions; IDs are never
-        // assumed to be contiguous or reused.
-        return (int) (key * 0x9E3779B97F4A7C15L);
+    private static final class Segment {
+        private final Page[] pages = new Page[SEGMENT_PAGE_SIZE];
+        private int pageCount;
     }
 }
