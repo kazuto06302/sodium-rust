@@ -1,6 +1,7 @@
 package net.kztmc.sodiumrust.mixin.client;
 
 import net.kztmc.sodiumrust.particle.StagedVertexBufferProfile;
+import net.kztmc.sodiumrust.particle.RustParticleRenderer;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
@@ -18,32 +19,44 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class StagedVertexBufferMixin {
     @Inject(method = "upload", at = @At("HEAD"))
     private void sodiumRust$beginUpload(CallbackInfo ci) {
-        StagedVertexBufferProfile.beginUpload();
+        if (RustParticleRenderer.isProfileTarget((StagedVertexBuffer) (Object) this)) {
+            StagedVertexBufferProfile.beginUpload();
+        }
     }
 
     @Inject(method = "upload", at = @At("RETURN"))
     private void sodiumRust$endUpload(CallbackInfo ci) {
-        StagedVertexBufferProfile.endUpload();
+        if (RustParticleRenderer.isProfileTarget((StagedVertexBuffer) (Object) this)) {
+            StagedVertexBufferProfile.endUpload();
+        }
     }
 
     @Inject(method = "finishLastVertexBuilder", at = @At("HEAD"))
     private void sodiumRust$beginFinalize(CallbackInfo ci) {
-        StagedVertexBufferProfile.beginFinalize();
+        if (RustParticleRenderer.isProfileTarget((StagedVertexBuffer) (Object) this)) {
+            StagedVertexBufferProfile.beginFinalize();
+        }
     }
 
     @Inject(method = "finishLastVertexBuilder", at = @At("RETURN"))
     private void sodiumRust$endFinalize(CallbackInfo ci) {
-        StagedVertexBufferProfile.endFinalize();
+        if (RustParticleRenderer.isProfileTarget((StagedVertexBuffer) (Object) this)) {
+            StagedVertexBufferProfile.endFinalize();
+        }
     }
 
     @Inject(method = "uploadDrawsToBuffers", at = @At("HEAD"))
     private void sodiumRust$beginTransfer(CallbackInfo ci) {
-        StagedVertexBufferProfile.beginTransfer();
+        if (RustParticleRenderer.isProfileTarget((StagedVertexBuffer) (Object) this)) {
+            StagedVertexBufferProfile.beginTransfer();
+        }
     }
 
     @Inject(method = "uploadDrawsToBuffers", at = @At("RETURN"))
     private void sodiumRust$endTransfer(CallbackInfo ci) {
-        StagedVertexBufferProfile.endTransfer();
+        if (RustParticleRenderer.isProfileTarget((StagedVertexBuffer) (Object) this)) {
+            StagedVertexBufferProfile.endTransfer();
+        }
     }
 
     @org.spongepowered.asm.mixin.injection.Redirect(
