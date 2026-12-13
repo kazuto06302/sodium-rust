@@ -244,6 +244,37 @@ public final class ParticleBuffer implements AutoCloseable {
         checkStatus("set particle sprite indices", status);
     }
 
+    /** Replaces the half-size (world units) of every active particle. */
+    public synchronized void setSizes(float[] sizes) {
+        if (sizes == null || sizes.length != particleCount) {
+            throw new IllegalArgumentException("Size count must match the active particle count.");
+        }
+        int status = NativeBridge.nativeSetParticleSizes(requireOpen(), sizes);
+        checkStatus("set particle sizes", status);
+    }
+
+    /**
+     * Replaces per-particle RGBA colors. The array is packed as four floats
+     * per particle in red, green, blue, alpha order; each component is in [0, 1].
+     */
+    public synchronized void setColors(float[] rgbaColors) {
+        int expectedLength = Math.multiplyExact(particleCount, 4);
+        if (rgbaColors == null || rgbaColors.length != expectedLength) {
+            throw new IllegalArgumentException("RGBA color array must contain exactly four floats per active particle.");
+        }
+        int status = NativeBridge.nativeSetParticleColors(requireOpen(), rgbaColors);
+        checkStatus("set particle colors", status);
+    }
+
+    /** Replaces per-particle quad rotations in radians. */
+    public synchronized void setRotations(float[] rotations) {
+        if (rotations == null || rotations.length != particleCount) {
+            throw new IllegalArgumentException("Rotation count must match the active particle count.");
+        }
+        int status = NativeBridge.nativeSetParticleRotations(requireOpen(), rotations);
+        checkStatus("set particle rotations", status);
+    }
+
     /** Sets every active particle's sprite using the public sprite enum. */
     public synchronized void setSprites(ParticleSprite[] sprites) {
         if (sprites == null || sprites.length != particleCount) {
