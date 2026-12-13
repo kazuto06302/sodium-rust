@@ -14,6 +14,7 @@ public final class StagedVertexBufferProfile {
     private static long copyToBufferNanos;
     private static long encoderSubmitStarted;
     private static long encoderSubmitNanos;
+    private static int encoderSubmitCalls;
     private static int writeToBufferCalls;
     private static int copyToBufferCalls;
     private static boolean transferActive;
@@ -49,9 +50,9 @@ public final class StagedVertexBufferProfile {
     public static void endPoolAcquire() {
         if (poolAcquireStarted != 0L) { poolAcquireNanos += System.nanoTime() - poolAcquireStarted; poolAcquireStarted = 0L; }
     }
-    public static void beginEncoderSubmit() { if (transferActive) encoderSubmitStarted = System.nanoTime(); }
+    public static void beginEncoderSubmit() { encoderSubmitStarted = System.nanoTime(); }
     public static void endEncoderSubmit() {
-        if (encoderSubmitStarted != 0L) { encoderSubmitNanos += System.nanoTime() - encoderSubmitStarted; encoderSubmitStarted = 0L; }
+        if (encoderSubmitStarted != 0L) { encoderSubmitNanos += System.nanoTime() - encoderSubmitStarted; encoderSubmitCalls++; encoderSubmitStarted = 0L; }
     }
     public static void beginWriteToBuffer() { if (transferActive) writeToBufferStarted = System.nanoTime(); }
     public static void endWriteToBuffer() {
@@ -73,6 +74,7 @@ public final class StagedVertexBufferProfile {
     public static long consumeWriteToBufferNanos() { long v=writeToBufferNanos; writeToBufferNanos=0L; return v; }
     public static long consumeEncoderSubmitNanos() { long v=encoderSubmitNanos; encoderSubmitNanos=0L; return v; }
     public static long consumeCopyToBufferNanos() { long v=copyToBufferNanos; copyToBufferNanos=0L; return v; }
+    public static int consumeEncoderSubmitCalls() { int v=encoderSubmitCalls; encoderSubmitCalls=0; return v; }
     public static int consumeWriteToBufferCalls() { int v=writeToBufferCalls; writeToBufferCalls=0; return v; }
     public static int consumeCopyToBufferCalls() { int v=copyToBufferCalls; copyToBufferCalls=0; return v; }
     public static long consumeAcquireCount() { long v=acquireCount; acquireCount=0L; return v; }
