@@ -575,10 +575,6 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
 
     let buffer = lock_unpoisoned(&shared);
 
-    let previous_positions_len = match env.get_array_length(&previous_positions_out) {
-        Ok(value) => value as usize,
-        Err(_) => return STATUS_JNI_ERROR,
-    };
     let positions_len = match env.get_array_length(&positions_out) {
         Ok(value) => value as usize,
         Err(_) => return STATUS_JNI_ERROR,
@@ -601,8 +597,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         return STATUS_INVALID_ARGUMENT;
     }
 
-    if write_float_array(&mut env, &previous_positions_out, &buffer.previous_positions).is_err()
-        || write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
+    if write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
         || write_float_array(&mut env, &velocities_out, &buffer.velocities).is_err()
         || write_float_array(&mut env, &ages_out, &buffer.ages).is_err()
     {
