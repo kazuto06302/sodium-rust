@@ -389,6 +389,10 @@ public final class RustParticleRenderer {
 
         if (warmupFrames < PROFILE_WARMUP_FRAMES) {
             warmupFrames++;
+            StagedVertexBufferProfile.consumeAcquireCount();
+            StagedVertexBufferProfile.consumeReusedCount();
+            StagedVertexBufferProfile.consumeRequestedBytes();
+            StagedVertexBufferProfile.consumeAcquiredBytes();
             clearFrameMetrics();
             if (warmupFrames == PROFILE_WARMUP_FRAMES) {
                 net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
