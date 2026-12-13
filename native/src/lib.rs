@@ -846,7 +846,7 @@ fn read_particle_arrays<'local>(
         positions,
         velocities,
         ages,
-        sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; ages.len()],
+        sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; lifetimes.len()],
         lifetimes,
     };
 
@@ -1229,7 +1229,7 @@ mod tests {
     fn particle_buffer_spawn_rejects_invalid_batch_without_mutation() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(0).expect("test IDs"),
-            previous_positions: vec![], positions: vec![], velocities: vec![], ages: vec![], lifetimes: vec![],
+            previous_positions: vec![], positions: vec![], velocities: vec![], ages: vec![], sizes: vec![], lifetimes: vec![],
         };
         assert!(buffer.spawn_batch(&[1.0, 2.0], &[0.0, 0.0, 0.0], &[1.0]).is_err());
         assert!(buffer.spawn_batch(&[1.0, 2.0, 3.0], &[0.0, 0.0, 0.0], &[0.0]).is_err());
