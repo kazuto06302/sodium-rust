@@ -45,7 +45,7 @@ public final class RustParticleClientRuntime {
     private static long maxJavaTickNanos;
     private static int samples;
 
-    private enum BenchmarkMode { IDLE, JAVA, RUST, RENDER_TEST }
+    private enum BenchmarkMode { IDLE, JAVA, RUST, RENDER_TEST, RENDERED }
 
     private RustParticleClientRuntime() {}
 
@@ -140,15 +140,15 @@ public final class RustParticleClientRuntime {
         }
         if (level == null) return;
 
-        if (benchmarkMode == BenchmarkMode.RENDER_TEST && buffer != null) {
+        if ((benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED) && buffer != null) {
             try {
                 int activeCount = buffer.update(DELTA_TIME, GRAVITY);
                 if (activeCount == 0) {
                     benchmarkMode = BenchmarkMode.IDLE;
-                    SodiumRustClient.LOGGER.info("Rust particle renderer test completed: no active particles remain.");
+                    SodiumRustClient.LOGGER.info("Rust-managed particle rendering stopped: no active particles remain.");
                 }
             } catch (RuntimeException error) {
-                SodiumRustClient.LOGGER.error("Rust particle renderer test failed; stopping it.", error);
+                SodiumRustClient.LOGGER.error("Rust-managed particle update failed; stopping rendering.", error);
                 stopBenchmark();
             }
         } else if (benchmarkMode == BenchmarkMode.RUST && buffer != null) {
@@ -212,6 +212,61 @@ public final class RustParticleClientRuntime {
         return 1;
     }
 
+    /**
+     * Adds an opt-in batch to the custom Rust renderer without creating
+     * Minecraft Particle instances. Must be called on the client thread.
+     */
+    public static void spawnRenderedBatch(ClientLevel level,
+            float[] positions, float[] velocities, float[] lifetimes,
+            float[] sizes, float[] rgbaColors, float[] rotations, int[] spriteIndices) {
+        Minecraft client = Minecraft.getInstance();
+        if (!client.isSameThread()) {
+            throw new IllegalStateException("Rust particles must be spawned on the Minecraft client thread.");
+        }
+        if (!SodiumRustClient.isRuntimeReady()) {
+            throw new IllegalStateException("Sodium-Rust native runtime is not ready.");
+        }
+        if (level == null || client.level != level) {
+            throw new IllegalArgumentException("Particles can only be spawned into the current client level.");
+        }
+        if (benchmarkMode != BenchmarkMode.IDLE && benchmarkMode != BenchmarkMode.RENDERED) {
+            throw new IllegalStateException("Stop the active benchmark or renderer test before spawning regular Rust particles.");
+        }
+        if (level != activeLevel || buffer == null) {
+            resetForLevel(level);
+        }
+        buffer.spawnBatch(positions, velocities, lifetimes, sizes, rgbaColors, rotations, spriteIndices);
+        benchmarkMode = BenchmarkMode.RENDERED;
+    }
+
+    public static void spawnRenderedBatch(ClientLevel level,
+            float[] positions, float[] velocities, float[] lifetimes,
+            float[] sizes, float[] rgbaColors, float[] rotations, ParticleSprite[] sprites) {
+        Minecraft client = Minecraft.getInstance();
+        if (!client.isSameThread()) {
+            throw new IllegalStateException("Rust particles must be spawned on the Minecraft client thread.");
+        }
+        if (!SodiumRustClient.isRuntimeReady()) {
+            throw new IllegalStateException("Sodium-Rust native runtime is not ready.");
+        }
+        if (level == null || client.level != level) {
+            throw new IllegalArgumentException("Particles can only be spawned into the current client level.");
+        }
+        if (benchmarkMode != BenchmarkMode.IDLE && benchmarkMode != BenchmarkMode.RENDERED) {
+            throw new IllegalStateException("Stop the active benchmark or renderer test before spawning regular Rust particles.");
+        }
+        if (level != activeLevel || buffer == null) {
+            resetForLevel(level);
+        }
+        buffer.spawnBatch(positions, velocities, lifetimes, sizes, rgbaColors, rotations, sprites);
+        benchmarkMode = BenchmarkMode.RENDERED;
+    }
+
+    public static boolean isRendererActive() {
+        return (benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED)
+                && buffer != null;
+    }
+
     public static boolean isRenderTestActive() {
         return benchmarkMode == BenchmarkMode.RENDER_TEST && buffer != null;
     }
@@ -220,7 +275,7 @@ public final class RustParticleClientRuntime {
         if (snapshot == null) {
             throw new IllegalArgumentException("Render snapshot must not be null.");
         }
-        if (!isRenderTestActive()) {
+        if (!isRendererActive()) {
             return 0;
         }
         return snapshot.capture(buffer);
