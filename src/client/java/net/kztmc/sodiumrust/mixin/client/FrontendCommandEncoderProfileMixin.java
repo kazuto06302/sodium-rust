@@ -19,7 +19,7 @@ public abstract class FrontendCommandEncoderProfileMixin {
 
     @Inject(method = "writeToBuffer", at = @At("RETURN"))
     private void sodiumRust$endWriteToBuffer(
-            Object destination, ByteBuffer data, CallbackInfo ci) {
+            GpuBufferSlice destination, ByteBuffer data, CallbackInfo ci) {
         StagedVertexBufferProfile.endWriteToBuffer();
     }
 
@@ -31,7 +31,7 @@ public abstract class FrontendCommandEncoderProfileMixin {
 
     @Inject(method = "copyToBuffer", at = @At("RETURN"))
     private void sodiumRust$endCopyToBuffer(
-            Object source, Object target, CallbackInfo ci) {
+            GpuBufferSlice source, GpuBufferSlice target, CallbackInfo ci) {
         StagedVertexBufferProfile.endCopyToBuffer();
     }
 }
