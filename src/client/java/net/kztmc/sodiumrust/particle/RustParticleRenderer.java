@@ -377,7 +377,7 @@ public final class RustParticleRenderer {
                 formatMs(poolAcquireNanos / divisor), formatMs(maxPoolAcquireNanos),
                 formatMs(commandWriteNanos / divisor), formatMs(maxCommandWriteNanos), commandWriteCalls,
                 formatMs(commandCopyNanos / divisor), formatMs(maxCommandCopyNanos), commandCopyCalls,
-                formatMs(frameEncoderSubmitNanos / divisor), formatMs(maxEncoderSubmitNanos), frameEncoderSubmitCalls,
+                formatMs(encoderSubmitNanos / divisor), formatMs(maxEncoderSubmitNanos), frameEncoderSubmitCalls,
                 formatMs(Math.max(0L, gpuTransferNanos - commandWriteNanos - commandCopyNanos) / divisor),
                 formatMs(uploadOtherNanos / divisor), formatMs(maxUploadOtherNanos),
                 formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos),
