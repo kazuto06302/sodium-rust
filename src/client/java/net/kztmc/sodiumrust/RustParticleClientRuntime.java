@@ -188,10 +188,32 @@ public final class RustParticleClientRuntime {
             spriteIndices[i] = palette[i % palette.length].index();
         }
         buffer.setSpriteIndices(spriteIndices);
+
+        float[] sizes = new float[count];
+        float[] colors = new float[Math.multiplyExact(count, 4)];
+        float[] rotations = new float[count];
+        float[][] paletteColors = {
+                {1.0f, 0.35f, 0.25f, 1.0f},
+                {1.0f, 0.75f, 0.2f, 1.0f},
+                {0.45f, 1.0f, 0.45f, 1.0f},
+                {0.3f, 0.75f, 1.0f, 1.0f},
+                {0.7f, 0.45f, 1.0f, 1.0f},
+                {1.0f, 0.45f, 0.8f, 1.0f}
+        };
+        for (int i = 0; i < count; i++) {
+            sizes[i] = 0.06f + (i % 5) * 0.035f;
+            rotations[i] = (float) (i % 16) * ((float) Math.PI / 8.0f);
+            float[] color = paletteColors[i % paletteColors.length];
+            System.arraycopy(color, 0, colors, i * 4, 4);
+        }
+        buffer.setSizes(sizes);
+        buffer.setColors(colors);
+        buffer.setRotations(rotations);
+
         benchmarkMode = BenchmarkMode.RENDER_TEST;
         client.player.sendOverlayMessage(Component.literal(
                 "Started experimental Rust renderer test: " + count
-                        + " particles with cycling particle-atlas sprites; use /sodiumrust benchmark stop to stop."
+                        + " particles with varied sprites, sizes, colors, and rotations; use /sodiumrust benchmark stop to stop."
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
         return 1;
