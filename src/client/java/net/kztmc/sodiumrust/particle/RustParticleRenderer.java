@@ -103,7 +103,6 @@ public final class RustParticleRenderer {
             return;
         }
 
-        long started = System.nanoTime();
         RenderPipeline pipeline = PIPELINE;
         VertexFormat format = pipeline.getVertexFormatBinding(0);
         if (format == null) {
