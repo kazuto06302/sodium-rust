@@ -34,7 +34,14 @@ import org.joml.Vector4f;
  */
 public final class RustParticleRenderer {
     private static final RenderPipeline PIPELINE = RenderPipelines.TRANSLUCENT_PARTICLE;
-    private static final Identifier TEST_SPRITE_ID = Identifier.withDefaultNamespace("glitter_0");
+    private static final Identifier[] SPRITE_IDS = {
+            Identifier.withDefaultNamespace("glitter_0"),
+            Identifier.withDefaultNamespace("flame"),
+            Identifier.withDefaultNamespace("smoke"),
+            Identifier.withDefaultNamespace("heart"),
+            Identifier.withDefaultNamespace("crit"),
+            Identifier.withDefaultNamespace("bubble")
+    };
 
     private static StagedVertexBuffer stagedBuffer;
 
@@ -105,13 +112,12 @@ public final class RustParticleRenderer {
         camera.orientation.transform(RIGHT);
         camera.orientation.transform(UP);
 
-        TextureAtlasSprite sprite = Minecraft.getInstance().getAtlasManager()
-                .getAtlasOrThrow(Identifier.withDefaultNamespace("particles"))
-                .getSprite(TEST_SPRITE_ID);
-        float u0 = sprite.getU0();
-        float u1 = sprite.getU1();
-        float v0 = sprite.getV0();
-        float v1 = sprite.getV1();
+        var particleAtlas = Minecraft.getInstance().getAtlasManager()
+                .getAtlasOrThrow(Identifier.withDefaultNamespace("particles"));
+        TextureAtlasSprite[] sprites = new TextureAtlasSprite[SPRITE_IDS.length];
+        for (int i = 0; i < SPRITE_IDS.length; i++) {
+            sprites[i] = particleAtlas.getSprite(SPRITE_IDS[i]);
+        }
 
         VertexConsumer vertices = stagedBuffer.getVertexBuilder(draw);
         float[] previousPositions = SNAPSHOT.previousPositions();
@@ -121,12 +127,23 @@ public final class RustParticleRenderer {
         float[] sizes = SNAPSHOT.sizes();
         float[] colors = SNAPSHOT.colors();
         float[] rotations = SNAPSHOT.rotations();
+        int[] spriteIndices = SNAPSHOT.spriteIndices();
 
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
             float centerX = (float) (Mth.lerp(partialTick, previousPositions[offset], positions[offset]) - cameraPos.x);
             float centerY = (float) (Mth.lerp(partialTick, previousPositions[offset + 1], positions[offset + 1]) - cameraPos.y);
             float centerZ = (float) (Mth.lerp(partialTick, previousPositions[offset + 2], positions[offset + 2]) - cameraPos.z);
+
+            int spriteIndex = spriteIndices[i];
+            if (spriteIndex < 0 || spriteIndex >= sprites.length) {
+                spriteIndex = 0;
+            }
+            TextureAtlasSprite sprite = sprites[spriteIndex];
+            float u0 = sprite.getU0();
+            float u1 = sprite.getU1();
+            float v0 = sprite.getV0();
+            float v1 = sprite.getV1();
 
             float halfSize = Math.max(0.001f, sizes[i]);
             float lifetime = Math.max(lifetimes[i], 0.0001f);
