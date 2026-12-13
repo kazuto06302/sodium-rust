@@ -87,6 +87,42 @@ public final class ParticleBuffer implements AutoCloseable {
         return java.util.Arrays.copyOfRange(allIds, previousCount, particleCount);
     }
 
+    /**
+     * Appends particles with size, packed RGBA, rotation (radians), and sprite index
+     * initialized in Rust during the same native call.
+     */
+    public synchronized void spawnBatch(float[] positions, float[] velocities, float[] lifetimes,
+            float[] sizes, float[] rgbaColors, float[] rotations, int[] spriteIndices) {
+        validateSpawnArrays(positions, velocities, lifetimes);
+        int count = lifetimes.length;
+        if (sizes == null || sizes.length != count || rgbaColors == null
+                || rgbaColors.length != Math.multiplyExact(count, 4)
+                || rotations == null || rotations.length != count
+                || spriteIndices == null || spriteIndices.length != count) {
+            throw new IllegalArgumentException("Particle render attribute array lengths are inconsistent.");
+        }
+        int required = Math.addExact(particleCount, count);
+        ensureCapacity(required);
+        int status = NativeBridge.nativeSpawnParticlesWithAttributes(
+                requireOpen(), positions, velocities, lifetimes, sizes, rgbaColors, rotations, spriteIndices);
+        checkStatus("spawn with render attributes", status);
+        particleCount = required;
+    }
+
+    /** Attribute-aware overload accepting the public sprite enum. */
+    public synchronized void spawnBatch(float[] positions, float[] velocities, float[] lifetimes,
+            float[] sizes, float[] rgbaColors, float[] rotations, ParticleSprite[] sprites) {
+        if (lifetimes == null || sprites == null || sprites.length != lifetimes.length) {
+            throw new IllegalArgumentException("Sprite count must match the particle batch size.");
+        }
+        int[] indices = new int[sprites.length];
+        for (int i = 0; i < sprites.length; i++) {
+            if (sprites[i] == null) throw new IllegalArgumentException("Particle sprite at index " + i + " must not be null.");
+            indices[i] = sprites[i].index();
+        }
+        spawnBatch(positions, velocities, lifetimes, sizes, rgbaColors, rotations, indices);
+    }
+
     private static void validateSpawnArrays(float[] positions, float[] velocities, float[] lifetimes) {
         if (positions == null || velocities == null || lifetimes == null
                 || lifetimes.length > Integer.MAX_VALUE / 3
