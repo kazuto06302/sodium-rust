@@ -210,19 +210,20 @@ public final class ParticleBuffer implements AutoCloseable {
             float[] previousPositionsOut,
             float[] positionsOut,
             float[] agesOut,
-            float[] lifetimesOut
+            float[] lifetimesOut,
+            float[] sizesOut
     ) {
-        if (previousPositionsOut == null || positionsOut == null || agesOut == null || lifetimesOut == null) {
+        if (previousPositionsOut == null || positionsOut == null || agesOut == null || lifetimesOut == null || sizesOut == null) {
             throw new IllegalArgumentException("Render snapshot output arrays must not be null.");
         }
         int count = particleCount;
         int vectorLength = Math.multiplyExact(count, 3);
         if (previousPositionsOut.length < vectorLength || positionsOut.length < vectorLength
-                || agesOut.length < count || lifetimesOut.length < count) {
+                || agesOut.length < count || lifetimesOut.length < count || sizesOut.length < count) {
             throw new IllegalArgumentException("Render snapshot arrays are smaller than the active particle count.");
         }
         int status = NativeBridge.nativeDownloadParticleRenderSnapshot(
-                requireOpen(), previousPositionsOut, positionsOut, agesOut, lifetimesOut
+                requireOpen(), previousPositionsOut, positionsOut, agesOut, lifetimesOut, sizesOut
         );
         checkStatus("download render snapshot", status);
     }
