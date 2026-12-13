@@ -65,7 +65,10 @@ public final class RustParticleRenderer {
     private static float[] preparedAlphas = new float[0];
     private static int[] preparedSpriteIndices = new int[0];
 
-    private static final int PROFILE_INTERVAL_FRAMES = 30;
+    private static final int PROFILE_WARMUP_FRAMES = 60;
+    private static final int PROFILE_SAMPLE_FRAMES = 120;
+    private static final long[][] PROFILE_SAMPLES = new long[14][PROFILE_SAMPLE_FRAMES];
+    private static int warmupFrames;
     private static long snapshotNanos;
     private static long geometryComputeNanos;
     private static long vertexWriteNanos;
@@ -75,12 +78,10 @@ public final class RustParticleRenderer {
     private static long poolAcquireNanos;
     private static long commandWriteNanos;
     private static long commandCopyNanos;
-    private static long encoderSubmitNanos;
     private static long submissionNanos;
     private static long maxPoolAcquireNanos;
     private static long maxCommandWriteNanos;
     private static long maxCommandCopyNanos;
-    private static long maxEncoderSubmitNanos;
     private static int commandWriteCalls;
     private static int commandCopyCalls;
     private static long encoderCreateNanos, mapNanos, vertexStagingCopyNanos, sortIndexNanos, vertexStagingByteCount;
@@ -93,6 +94,10 @@ public final class RustParticleRenderer {
     private static long maxUploadOtherNanos;
     private static long maxSubmissionNanos;
     private static int profileFrames;
+    private static long samplePoolAcquires, samplePoolReuses, samplePoolRequestedBytes, samplePoolAcquiredBytes;
+    private static long sampleVertexStagingBytes;
+    private static long sampleEncoderCreateCalls, sampleMapCalls, sampleVertexCopyCalls, sampleSortIndexCalls;
+    private static long sampleWriteCalls, sampleCopyCalls;
 
     private RustParticleRenderer() {}
 
@@ -381,71 +386,123 @@ public final class RustParticleRenderer {
     private static void recordSubmissionTime(long elapsedNanos, int particleCount) {
         submissionNanos += elapsedNanos;
         maxSubmissionNanos = Math.max(maxSubmissionNanos, elapsedNanos);
-        profileFrames++;
-        if (profileFrames < PROFILE_INTERVAL_FRAMES) {
+
+        if (warmupFrames < PROFILE_WARMUP_FRAMES) {
+            warmupFrames++;
+            clearFrameMetrics();
+            if (warmupFrames == PROFILE_WARMUP_FRAMES) {
+                net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
+                        "Rust particle render profile: warmup complete ({} frames); collecting {} measured frames.",
+                        PROFILE_WARMUP_FRAMES, PROFILE_SAMPLE_FRAMES);
+            }
             return;
         }
 
-        double divisor = profileFrames;
-        long poolAcquires = StagedVertexBufferProfile.consumeAcquireCount();
-        long poolReuses = StagedVertexBufferProfile.consumeReusedCount();
-        long poolRequestedBytes = StagedVertexBufferProfile.consumeRequestedBytes();
-        long poolAcquiredBytes = StagedVertexBufferProfile.consumeAcquiredBytes();
-        long frameEncoderSubmitNanos = StagedVertexBufferProfile.consumeEncoderSubmitNanos();
-        int frameEncoderSubmitCalls = StagedVertexBufferProfile.consumeEncoderSubmitCalls();
-        encoderSubmitNanos += frameEncoderSubmitNanos;
-        maxEncoderSubmitNanos = Math.max(maxEncoderSubmitNanos, frameEncoderSubmitNanos);
+        int index = profileFrames;
+        PROFILE_SAMPLES[0][index] = snapshotNanos;
+        PROFILE_SAMPLES[1][index] = geometryComputeNanos;
+        PROFILE_SAMPLES[2][index] = vertexWriteNanos;
+        PROFILE_SAMPLES[3][index] = stagingFinalizeNanos;
+        PROFILE_SAMPLES[4][index] = gpuTransferNanos;
+        PROFILE_SAMPLES[5][index] = poolAcquireNanos;
+        PROFILE_SAMPLES[6][index] = commandWriteNanos;
+        PROFILE_SAMPLES[7][index] = commandCopyNanos;
+        PROFILE_SAMPLES[8][index] = encoderCreateNanos;
+        PROFILE_SAMPLES[9][index] = mapNanos;
+        PROFILE_SAMPLES[10][index] = vertexStagingCopyNanos;
+        PROFILE_SAMPLES[11][index] = sortIndexNanos;
+        PROFILE_SAMPLES[12][index] = uploadOtherNanos;
+        PROFILE_SAMPLES[13][index] = submissionNanos;
+
+        samplePoolAcquires += StagedVertexBufferProfile.consumeAcquireCount();
+        samplePoolReuses += StagedVertexBufferProfile.consumeReusedCount();
+        samplePoolRequestedBytes += StagedVertexBufferProfile.consumeRequestedBytes();
+        samplePoolAcquiredBytes += StagedVertexBufferProfile.consumeAcquiredBytes();
+        sampleVertexStagingBytes += vertexStagingByteCount;
+        sampleEncoderCreateCalls += encoderCreateCallCount;
+        sampleMapCalls += mapCallCount;
+        sampleVertexCopyCalls += vertexStagingCopyCallCount;
+        sampleSortIndexCalls += sortIndexCallCount;
+        sampleWriteCalls += commandWriteCalls;
+        sampleCopyCalls += commandCopyCalls;
+
+        profileFrames++;
+        clearFrameMetrics();
+
+        if (profileFrames < PROFILE_SAMPLE_FRAMES) {
+            return;
+        }
+
+        String stats =
+                "snapshot=" + formatStats(PROFILE_SAMPLES[0], profileFrames)
+                + ", geometry=" + formatStats(PROFILE_SAMPLES[1], profileFrames)
+                + ", vertexWrite=" + formatStats(PROFILE_SAMPLES[2], profileFrames)
+                + ", finalize=" + formatStats(PROFILE_SAMPLES[3], profileFrames)
+                + ", transfer=" + formatStats(PROFILE_SAMPLES[4], profileFrames)
+                + ", poolAcquire=" + formatStats(PROFILE_SAMPLES[5], profileFrames)
+                + ", writeToBuffer=" + formatStats(PROFILE_SAMPLES[6], profileFrames)
+                + ", copyToBuffer=" + formatStats(PROFILE_SAMPLES[7], profileFrames)
+                + ", encoderCreate=" + formatStats(PROFILE_SAMPLES[8], profileFrames)
+                + ", stagingMap=" + formatStats(PROFILE_SAMPLES[9], profileFrames)
+                + ", vertexStagingCopy=" + formatStats(PROFILE_SAMPLES[10], profileFrames)
+                + ", sortedIndexWrite=" + formatStats(PROFILE_SAMPLES[11], profileFrames)
+                + ", uploadOther=" + formatStats(PROFILE_SAMPLES[12], profileFrames)
+                + ", submit=" + formatStats(PROFILE_SAMPLES[13], profileFrames);
+
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), transferTotalAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), frameEncoderSubmitAvg={} ms (max={} ms, calls={}), encoderCreateAvg={} ms (calls={}), stagingMapAvg={} ms (calls={}), vertexStagingCopyAvg={} ms (calls={}, bytes={} KB), sortedIndexWriteAvg={} ms (calls={}), transferResidualAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
-                particleCount, profileFrames,
-                formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
-                formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
-                formatMs(vertexWriteNanos / divisor), formatMs(maxVertexWriteNanos),
-                formatMs(stagingFinalizeNanos / divisor), formatMs(maxStagingFinalizeNanos),
-                formatMs(gpuTransferNanos / divisor), formatMs(maxGpuTransferNanos),
-                formatMs(poolAcquireNanos / divisor), formatMs(maxPoolAcquireNanos),
-                formatMs(commandWriteNanos / divisor), formatMs(maxCommandWriteNanos), commandWriteCalls,
-                formatMs(commandCopyNanos / divisor), formatMs(maxCommandCopyNanos), commandCopyCalls,
-                formatMs(encoderSubmitNanos / divisor), formatMs(maxEncoderSubmitNanos), frameEncoderSubmitCalls,
-                formatMs(encoderCreateNanos / divisor), encoderCreateCallCount,
-                formatMs(mapNanos / divisor), mapCallCount,
-                formatMs(vertexStagingCopyNanos / divisor), vertexStagingCopyCallCount, vertexStagingByteCount / 1024,
-                formatMs(sortIndexNanos / divisor), sortIndexCallCount,
-                formatMs(Math.max(0L, gpuTransferNanos - commandWriteNanos - commandCopyNanos) / divisor),
-                formatMs(uploadOtherNanos / divisor), formatMs(maxUploadOtherNanos),
-                formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos),
-                poolAcquires, poolReuses,
-                poolAcquires == 0L ? 0.0 : (poolReuses * 100.0 / poolAcquires),
-                poolAcquires == 0L ? 0.0 : (poolRequestedBytes / divisor / 1024.0),
-                poolAcquires == 0L ? 0.0 : (poolAcquiredBytes / divisor / 1024.0)
+                "Rust particle render profile: particles={}, warmupFrames={}, measuredFrames={}, {} ms; "
+                + "calls[encoderCreate={}, stagingMap={}, vertexStagingCopy={}, sortedIndexWrite={}, writeToBuffer={}, copyToBuffer={}], "
+                + "vertexStagingBytes={} KB, pool[acquires={}, reuses={}, reuseRate={}%, requested={} KB, acquired={} KB]",
+                particleCount, warmupFrames, profileFrames, stats,
+                sampleEncoderCreateCalls, sampleMapCalls, sampleVertexCopyCalls, sampleSortIndexCalls,
+                sampleWriteCalls, sampleCopyCalls, sampleVertexStagingBytes / 1024,
+                samplePoolAcquires, samplePoolReuses,
+                samplePoolAcquires == 0 ? 0.0 : samplePoolReuses * 100.0 / samplePoolAcquires,
+                samplePoolRequestedBytes / 1024, samplePoolAcquiredBytes / 1024
         );
-        snapshotNanos = 0L;
-        geometryComputeNanos = 0L;
-        vertexWriteNanos = 0L;
-        stagingFinalizeNanos = 0L;
-        gpuTransferNanos = 0L;
-        uploadOtherNanos = 0L;
-        poolAcquireNanos = 0L;
-        commandWriteNanos = 0L;
-        commandCopyNanos = 0L;
-        encoderSubmitNanos = 0L;
-        commandWriteCalls = 0;
-        commandCopyCalls = 0;
-        encoderCreateNanos = mapNanos = vertexStagingCopyNanos = sortIndexNanos = vertexStagingByteCount = 0L;
-        encoderCreateCallCount = mapCallCount = vertexStagingCopyCallCount = sortIndexCallCount = 0;
-        submissionNanos = 0L;
-        maxSnapshotNanos = 0L;
-        maxGeometryComputeNanos = 0L;
-        maxVertexWriteNanos = 0L;
-        maxStagingFinalizeNanos = 0L;
-        maxGpuTransferNanos = 0L;
-        maxUploadOtherNanos = 0L;
-        maxPoolAcquireNanos = 0L;
-        maxCommandWriteNanos = 0L;
-        maxCommandCopyNanos = 0L;
-        maxEncoderSubmitNanos = 0L;
-        maxSubmissionNanos = 0L;
+
         profileFrames = 0;
+        warmupFrames = 0;
+        samplePoolAcquires = samplePoolReuses = samplePoolRequestedBytes = samplePoolAcquiredBytes = 0L;
+        sampleVertexStagingBytes = 0L;
+        sampleEncoderCreateCalls = sampleMapCalls = sampleVertexCopyCalls = sampleSortIndexCalls = 0L;
+        sampleWriteCalls = sampleCopyCalls = 0L;
+        for (long[] samples : PROFILE_SAMPLES) {
+            java.util.Arrays.fill(samples, 0L);
+        }
+    }
+
+    private static void clearFrameMetrics() {
+        snapshotNanos = geometryComputeNanos = vertexWriteNanos = 0L;
+        stagingFinalizeNanos = gpuTransferNanos = uploadOtherNanos = 0L;
+        poolAcquireNanos = commandWriteNanos = commandCopyNanos = submissionNanos = 0L;
+        encoderCreateNanos = mapNanos = vertexStagingCopyNanos = sortIndexNanos = vertexStagingByteCount = 0L;
+        commandWriteCalls = commandCopyCalls = 0;
+        encoderCreateCallCount = mapCallCount = vertexStagingCopyCallCount = sortIndexCallCount = 0;
+        maxSnapshotNanos = maxGeometryComputeNanos = maxVertexWriteNanos = 0L;
+        maxStagingFinalizeNanos = maxGpuTransferNanos = maxUploadOtherNanos = 0L;
+        maxPoolAcquireNanos = maxCommandWriteNanos = maxCommandCopyNanos = maxSubmissionNanos = 0L;
+    }
+
+    private static String formatStats(long[] source, int count) {
+        long[] sorted = java.util.Arrays.copyOf(source, count);
+        java.util.Arrays.sort(sorted);
+        long total = 0L;
+        for (long value : sorted) total += value;
+        double average = total / (double) count;
+        double median = percentile(sorted, 0.50);
+        double p95 = percentile(sorted, 0.95);
+        long max = sorted[count - 1];
+        return String.format(java.util.Locale.ROOT,
+                "[avg=%.4f, median=%.4f, p95=%.4f, max=%.4f]",
+                average / 1_000_000.0, median / 1_000_000.0,
+                p95 / 1_000_000.0, max / 1_000_000.0);
+    }
+
+    private static double percentile(long[] sorted, double percentile) {
+        if (sorted.length == 0) return 0.0;
+        int index = Math.max(0, (int) Math.ceil(percentile * sorted.length) - 1);
+        return sorted[Math.min(index, sorted.length - 1)];
     }
 
     private static String formatMs(double nanos) {
