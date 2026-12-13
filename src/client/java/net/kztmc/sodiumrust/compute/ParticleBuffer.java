@@ -212,19 +212,20 @@ public final class ParticleBuffer implements AutoCloseable {
             float[] agesOut,
             float[] lifetimesOut,
             float[] sizesOut,
-            float[] colorsOut
+            float[] colorsOut,
+            float[] rotationsOut
     ) {
-        if (previousPositionsOut == null || positionsOut == null || agesOut == null || lifetimesOut == null || sizesOut == null || colorsOut == null) {
+        if (previousPositionsOut == null || positionsOut == null || agesOut == null || lifetimesOut == null || sizesOut == null || colorsOut == null || rotationsOut == null) {
             throw new IllegalArgumentException("Render snapshot output arrays must not be null.");
         }
         int count = particleCount;
         int vectorLength = Math.multiplyExact(count, 3);
         if (previousPositionsOut.length < vectorLength || positionsOut.length < vectorLength
-                || agesOut.length < count || lifetimesOut.length < count || sizesOut.length < count || colorsOut.length < Math.multiplyExact(count, 4)) {
+                || agesOut.length < count || lifetimesOut.length < count || sizesOut.length < count || colorsOut.length < Math.multiplyExact(count, 4) || rotationsOut.length < count) {
             throw new IllegalArgumentException("Render snapshot arrays are smaller than the active particle count.");
         }
         int status = NativeBridge.nativeDownloadParticleRenderSnapshot(
-                requireOpen(), previousPositionsOut, positionsOut, agesOut, lifetimesOut, sizesOut, colorsOut
+                requireOpen(), previousPositionsOut, positionsOut, agesOut, lifetimesOut, sizesOut, colorsOut, rotationsOut
         );
         checkStatus("download render snapshot", status);
     }
