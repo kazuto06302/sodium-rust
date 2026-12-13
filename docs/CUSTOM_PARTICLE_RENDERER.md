@@ -30,7 +30,7 @@ Move Rust-managed particles off Minecraft's per-particle `Particle` object path 
 
 ### Stage 1 — Render-data extraction
 
-- Define the exact vertex attributes required by the current particle appearance: camera-facing quad, UV, per-particle size, RGBA color/alpha, rotation, light, and any required overlay data.
+- Define the exact vertex attributes required by the current particle appearance: camera-facing quad, UV, per-particle size, RGBA color/alpha, rotation, sprite selection, light, and any required overlay data.
 - Add a reusable snapshot path without allocating per-particle Java objects.
 - Verify snapshot ordering, expired-particle removal, and camera-relative precision.
 
@@ -45,6 +45,7 @@ Move Rust-managed particles off Minecraft's per-particle `Particle` object path 
 - [x] Download each particle's actual lifetime and base fade-out on normalized remaining lifetime rather than a hard-coded 60-second value.
 - [x] Add per-particle RGBA color/alpha and quad-size attributes to the native render snapshot.
 - [x] Add per-particle quad rotation in radians and rotate the camera-facing basis vectors during vertex generation.
+- [x] Add per-particle particle-atlas sprite indices, JNI snapshot transfer, and a Java setter for the fixed sprite palette.
 - [ ] Validate the pass hook under Sodium and Iris, including OIT paths.
 
 The current prototype is intentionally a render-path smoke test, not yet a full visual replacement for Minecraft particles. Its alpha now fades during the final 25% of each particle's actual lifetime. Run `/sodiumrust renderer test <count>` (1–100,000) to spawn camera-facing quads using the `minecraft:glitter_0` particle-atlas sprite, driven directly by the Rust buffer. Stop it with `/sodiumrust benchmark stop`. The normal `/sodiumrust benchmark rust` and `vanilla` commands continue to exercise the existing ParticleEngine paths.
@@ -96,4 +97,4 @@ The native particle buffer now retains both previous-tick and current positions.
 
 ## Per-particle render attributes
 
-The native buffer and reusable Java render snapshot now carry a half-size, RGBA color, and rotation (radians) for each particle. New particles currently default to the existing appearance: half-size `0.12`, opaque white, and `0.0` radians. The renderer applies the rotation to the camera-facing right/up basis before building the quad. These attributes are aligned during spawn, replacement, capacity growth, and expiration compaction. Custom attribute setters and particle-specific texture selection remain future work.
+The native buffer and reusable Java render snapshot now carry a half-size, RGBA color, and rotation (radians) for each particle. New particles currently default to the existing appearance: half-size `0.12`, opaque white, and `0.0` radians. The renderer applies the rotation to the camera-facing right/up basis before building the quad. These attributes are aligned during spawn, replacement, capacity growth, and expiration compaction. Size, color, rotation, and sprite selection are exposed as native-buffer attributes; sprite indices are currently set for the active batch through `ParticleBuffer.setSpriteIndices(int[])`. The initial fixed palette is `glitter_0`, `flame`, `smoke`, `heart`, `crit`, and `bubble`. Per-particle setters for the other attributes and user-defined sprite registration remain future work.
