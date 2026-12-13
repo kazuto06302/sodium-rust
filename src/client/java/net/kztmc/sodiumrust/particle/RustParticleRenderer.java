@@ -75,7 +75,7 @@ public final class RustParticleRenderer {
     }
 
     private static void extract(LevelExtractionContext context) {
-        if (!RustParticleClientRuntime.isRenderTestActive()) {
+        if (!RustParticleClientRuntime.isRendererActive()) {
             extractedCount = 0;
             return;
         }
