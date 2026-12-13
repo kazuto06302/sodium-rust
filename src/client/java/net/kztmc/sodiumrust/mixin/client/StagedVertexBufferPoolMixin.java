@@ -13,6 +13,12 @@ public abstract class StagedVertexBufferPoolMixin {
     @Inject(method = "acquire", at = @At("HEAD"))
     private void sodiumRust$recordAcquireRequest(GpuDevice device, int minSize, CallbackInfoReturnable<GpuBuffer> cir) {
         StagedVertexBufferProfile.recordAcquireRequest(minSize);
+        StagedVertexBufferProfile.beginPoolAcquire();
+    }
+
+    @Inject(method = "acquire", at = @At("RETURN"))
+    private void sodiumRust$finishAcquireTiming(GpuDevice device, int minSize, CallbackInfoReturnable<GpuBuffer> cir) {
+        StagedVertexBufferProfile.endPoolAcquire();
     }
 
     @Inject(method = "acquire", at = @At("RETURN"))
