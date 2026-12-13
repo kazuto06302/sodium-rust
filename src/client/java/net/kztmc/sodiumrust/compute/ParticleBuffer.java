@@ -207,20 +207,22 @@ public final class ParticleBuffer implements AutoCloseable {
      * Reuse the supplied arrays between frames to avoid per-frame Java allocations.
      */
     public synchronized void downloadRenderSnapshot(
+            float[] previousPositionsOut,
             float[] positionsOut,
             float[] agesOut,
             float[] lifetimesOut
     ) {
-        if (positionsOut == null || agesOut == null || lifetimesOut == null) {
+        if (previousPositionsOut == null || positionsOut == null || agesOut == null || lifetimesOut == null) {
             throw new IllegalArgumentException("Render snapshot output arrays must not be null.");
         }
         int count = particleCount;
         int vectorLength = Math.multiplyExact(count, 3);
-        if (positionsOut.length < vectorLength || agesOut.length < count || lifetimesOut.length < count) {
+        if (previousPositionsOut.length < vectorLength || positionsOut.length < vectorLength
+                || agesOut.length < count || lifetimesOut.length < count) {
             throw new IllegalArgumentException("Render snapshot arrays are smaller than the active particle count.");
         }
         int status = NativeBridge.nativeDownloadParticleRenderSnapshot(
-                requireOpen(), positionsOut, agesOut, lifetimesOut
+                requireOpen(), previousPositionsOut, positionsOut, agesOut, lifetimesOut
         );
         checkStatus("download render snapshot", status);
     }
