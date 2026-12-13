@@ -8,7 +8,8 @@
     "client.GameRendererMixin",
     "client.StagedVertexBufferMixin",
     "client.StagedVertexBufferPoolMixin",
-    "client.ParticleEngineProfileMixin"
+    "client.ParticleEngineProfileMixin",
+    "client.QuadParticleRenderStateProfileMixin"
   ],
   "injectors": {
     "defaultRequire": 1
