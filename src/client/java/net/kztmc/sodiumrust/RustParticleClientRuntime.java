@@ -201,9 +201,7 @@ public final class RustParticleClientRuntime {
             float[] color = paletteColors[i % paletteColors.length];
             System.arraycopy(color, 0, colors, i * 4, 4);
         }
-        buffer.spawnBatch(data[0], data[1], data[2], sizes, colors, rotations, spriteIndices);
-
-        benchmarkMode = BenchmarkMode.RENDER_TEST;
+        RustParticleEmitter.spawnBatch(client.level, data[0], data[1], data[2], sizes, colors, rotations, spriteIndices);
         client.player.sendOverlayMessage(Component.literal(
                 "Started experimental Rust renderer test: " + count
                         + " particles with spawn-time sprites, sizes, colors, and rotations; use /sodiumrust benchmark stop to stop."
