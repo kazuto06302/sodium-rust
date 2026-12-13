@@ -6,7 +6,8 @@
   "client": [
     "client.LevelRendererMixin",
     "client.GameRendererMixin",
-    "client.StagedVertexBufferMixin"
+    "client.StagedVertexBufferMixin",
+    "client.StagedVertexBufferPoolMixin"
   ],
   "injectors": {
     "defaultRequire": 1
