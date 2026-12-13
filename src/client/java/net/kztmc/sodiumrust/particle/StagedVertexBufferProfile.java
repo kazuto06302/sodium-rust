@@ -95,11 +95,12 @@ public final class StagedVertexBufferProfile {
         if (copyToBufferStarted != 0L) { copyToBufferNanos += System.nanoTime() - copyToBufferStarted; copyToBufferCalls++; copyToBufferStarted = 0L; }
     }
     public static void recordAcquireRequest(int minSize) {
+        if (!uploadActive) return;
         acquireCount++;
         requestedBytes += Math.max(0, minSize);
     }
-    public static void recordReuse(boolean reused) { if (reused) reusedCount++; }
-    public static void recordAcquiredBuffer(long size) { acquiredBytes += Math.max(0L, size); }
+    public static void recordReuse(boolean reused) { if (uploadActive && reused) reusedCount++; }
+    public static void recordAcquiredBuffer(long size) { if (uploadActive) acquiredBytes += Math.max(0L, size); }
     public static long consumeFinalizeNanos() { long v=finalizeNanos; finalizeNanos=0L; return v; }
     public static long consumeTransferNanos() { long v=transferNanos; transferNanos=0L; return v; }
     public static long consumePoolAcquireNanos() { long v=poolAcquireNanos; poolAcquireNanos=0L; return v; }
