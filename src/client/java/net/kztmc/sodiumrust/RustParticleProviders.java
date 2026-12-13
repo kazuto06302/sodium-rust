@@ -23,7 +23,8 @@ public final class RustParticleProviders {
         registry.register(RustParticles.JAVA_BENCHMARK_TYPE, sprites ->
                 (options, level, x, y, z, velocityX, velocityY, velocityZ, random) ->
                         new JavaBenchmarkParticle(level, x, y, z, velocityX, velocityY, velocityZ,
-                                sprites.get(random), 1_200)
+                                sprites.get(random), 1_200,
+                                RustParticleClientRuntime.isStaticJavaRenderBenchmarkActive())
         );
     }
 }
