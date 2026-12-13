@@ -829,6 +829,58 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSetPa
     STATUS_SUCCESS
 }
 
+/// Replaces per-particle quad half-sizes.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSetParticleSizes<'local>(
+    mut env: JNIEnv<'local>, _class: JClass<'local>, handle: jlong, values_array: JFloatArray<'local>,
+) -> jint {
+    if !is_initialized() { return STATUS_NOT_INITIALIZED; }
+    let shared = match get_buffer(handle) { Ok(buffer) => buffer, Err(status) => return status };
+    let mut buffer = lock_unpoisoned(&shared);
+    let length = match env.get_array_length(&values_array) { Ok(value) => value as usize, Err(_) => return STATUS_JNI_ERROR };
+    if length != buffer.len() { return STATUS_INVALID_ARGUMENT; }
+    let mut values = vec![0.0f32; length];
+    if env.get_float_array_region(&values_array, 0, &mut values).is_err() { return STATUS_JNI_ERROR; }
+    if values.iter().any(|value| !value.is_finite() || *value <= 0.0) { return STATUS_INVALID_ARGUMENT; }
+    buffer.sizes.copy_from_slice(&values);
+    STATUS_SUCCESS
+}
+
+/// Replaces packed per-particle RGBA colors.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSetParticleColors<'local>(
+    mut env: JNIEnv<'local>, _class: JClass<'local>, handle: jlong, values_array: JFloatArray<'local>,
+) -> jint {
+    if !is_initialized() { return STATUS_NOT_INITIALIZED; }
+    let shared = match get_buffer(handle) { Ok(buffer) => buffer, Err(status) => return status };
+    let mut buffer = lock_unpoisoned(&shared);
+    let expected = match buffer.len().checked_mul(4) { Some(value) => value, None => return STATUS_INVALID_ARGUMENT };
+    let length = match env.get_array_length(&values_array) { Ok(value) => value as usize, Err(_) => return STATUS_JNI_ERROR };
+    if length != expected { return STATUS_INVALID_ARGUMENT; }
+    let mut values = vec![0.0f32; length];
+    if env.get_float_array_region(&values_array, 0, &mut values).is_err() { return STATUS_JNI_ERROR; }
+    if values.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) { return STATUS_INVALID_ARGUMENT; }
+    buffer.colors.copy_from_slice(&values);
+    STATUS_SUCCESS
+}
+
+/// Replaces per-particle quad rotations in radians.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSetParticleRotations<'local>(
+    mut env: JNIEnv<'local>, _class: JClass<'local>, handle: jlong, values_array: JFloatArray<'local>,
+) -> jint {
+    if !is_initialized() { return STATUS_NOT_INITIALIZED; }
+    let shared = match get_buffer(handle) { Ok(buffer) => buffer, Err(status) => return status };
+    let mut buffer = lock_unpoisoned(&shared);
+    let length = match env.get_array_length(&values_array) { Ok(value) => value as usize, Err(_) => return STATUS_JNI_ERROR };
+    if length != buffer.len() { return STATUS_INVALID_ARGUMENT; }
+    let mut values = vec![0.0f32; length];
+    if env.get_float_array_region(&values_array, 0, &mut values).is_err() { return STATUS_JNI_ERROR; }
+    if values.iter().any(|value| !value.is_finite()) { return STATUS_INVALID_ARGUMENT; }
+    buffer.rotations.copy_from_slice(&values);
+    STATUS_SUCCESS
+}
+
 /// Copies stable particle IDs into a Java-owned output array.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownloadParticleIds<'local>(
