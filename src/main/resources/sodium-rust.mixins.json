@@ -7,7 +7,6 @@
     "client.LevelRendererMixin",
     "client.GameRendererMixin",
     "client.StagedVertexBufferMixin",
-    "client.StagedVertexBufferUploadProfileMixin",
     "client.StagedVertexBufferPoolMixin",
     "client.FrontendCommandEncoderProfileMixin",
     "client.ParticleEngineProfileMixin",
