@@ -96,6 +96,11 @@ public final class RustParticleRenderer {
 
     private RustParticleRenderer() {}
 
+    /** Returns whether the supplied buffer is the renderer-owned instance. */
+    public static boolean isProfileTarget(StagedVertexBuffer buffer) {
+        return stagedBuffer != null && stagedBuffer == buffer;
+    }
+
     public static void initialize() {
         if (stagedBuffer != null) {
             return;
