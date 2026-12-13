@@ -50,6 +50,7 @@ public final class RustParticleClientRuntime {
     public static void initialize() {
         RustParticleProviders.register();
         RustParticleRenderer.initialize();
+        net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.END_MAIN.register(ignored -> JavaParticleRenderProfile.endFrame());
         registerCommands();
         ClientTickEvents.END_CLIENT_TICK.register(RustParticleClientRuntime::tick);
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> release());
@@ -116,6 +117,7 @@ public final class RustParticleClientRuntime {
         clearBenchmarkParticles();
         resetRustBuffer();
         resetMetrics();
+        JavaParticleRenderProfile.reset();
         benchmarkMode = mode;
 
         if (mode == BenchmarkMode.RUST) {
@@ -498,6 +500,7 @@ public final class RustParticleClientRuntime {
         resetRustBuffer();
         benchmarkMode = BenchmarkMode.IDLE;
         resetMetrics();
+        JavaParticleRenderProfile.reset();
     }
 
     private static void clearBenchmarkParticles() {
@@ -526,6 +529,10 @@ public final class RustParticleClientRuntime {
         activeLevel = level;
         buffer = createEmptyBuffer();
         resetMetrics();
+    }
+
+    public static boolean isJavaRendererBenchmarkActive() {
+        return benchmarkMode == BenchmarkMode.RUST && buffer != null;
     }
 
     private static void resetMetrics() {
