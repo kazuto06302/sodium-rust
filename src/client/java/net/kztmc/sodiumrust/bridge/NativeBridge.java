@@ -102,7 +102,8 @@ public final class NativeBridge {
             float[] previousPositionsOut,
             float[] positionsOut,
             float[] agesOut,
-            float[] lifetimesOut
+            float[] lifetimesOut,
+            float[] sizesOut
     );
 
     /** Downloads stable particle IDs in the same order as the particle data arrays. */
