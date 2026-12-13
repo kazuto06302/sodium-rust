@@ -5,7 +5,8 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "client.LevelRendererMixin",
-    "client.GameRendererMixin"
+    "client.GameRendererMixin",
+    "client.StagedVertexBufferMixin"
   ],
   "injectors": {
     "defaultRequire": 1
