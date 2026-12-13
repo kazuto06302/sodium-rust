@@ -59,7 +59,7 @@ public final class RustParticleRenderer {
     private static int extractedCount;
     private static float partialTick;
 
-    private static final int PROFILE_INTERVAL_FRAMES = 120;
+    private static final int PROFILE_INTERVAL_FRAMES = 30;
     private static long snapshotNanos;
     private static long vertexBuildUploadNanos;
     private static long submissionNanos;
