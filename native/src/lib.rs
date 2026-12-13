@@ -1204,6 +1204,7 @@ mod tests {
         assert!(buffer.ids[0] > 0 && buffer.ids[1] > buffer.ids[0] && buffer.ids[2] > buffer.ids[1]);
         assert_eq!(&buffer.ages[1..], &[0.0, 0.0]);
         assert_eq!(&buffer.positions[3..], &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
+        assert_eq!(&buffer.previous_positions[3..], &[7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
     }
 
     #[test]
@@ -1223,7 +1224,7 @@ mod tests {
             ids: allocate_particle_ids(3).expect("test IDs"),
             previous_positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
             positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
-            velocities: vec![0.0; 9],
+            velocities: vec![1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0],
             ages: vec![0.0, 0.9, 0.0],
             lifetimes: vec![10.0, 1.0, 10.0],
         };
@@ -1232,7 +1233,8 @@ mod tests {
         let capacity = buffer.capacity();
         assert_eq!(buffer.update(0.2, 0.0), 2);
         assert_eq!(buffer.len(), 2);
-        assert_eq!(buffer.positions, vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
+        assert_eq!(buffer.positions, vec![0.2, 0.0, 0.0, 2.4, 0.0, 0.0]);
+        assert_eq!(buffer.previous_positions, vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
         assert_eq!(buffer.lifetimes, vec![10.0, 10.0]);
         assert_eq!(buffer.ids, expected_survivors);
         assert_eq!(buffer.capacity(), capacity);
