@@ -13,6 +13,13 @@ public final class RustParticleProviders {
                 (options, level, x, y, z, velocityX, velocityY, velocityZ, random) ->
                         new RustManagedParticle(level, x, y, z, sprites.get(random), 60.0f)
         );
+        registry.register(RustParticles.RENDERED_TYPE, sprites ->
+                (options, level, x, y, z, velocityX, velocityY, velocityZ, random) -> {
+                    RustParticleClientRuntime.enqueueRenderedParticle(
+                            level, x, y, z, velocityX, velocityY, velocityZ);
+                    return null;
+                }
+        );
         registry.register(RustParticles.JAVA_BENCHMARK_TYPE, sprites ->
                 (options, level, x, y, z, velocityX, velocityY, velocityZ, random) ->
                         new JavaBenchmarkParticle(level, x, y, z, velocityX, velocityY, velocityZ,
