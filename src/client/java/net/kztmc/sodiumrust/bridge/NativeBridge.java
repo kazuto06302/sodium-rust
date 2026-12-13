@@ -94,7 +94,7 @@ public final class NativeBridge {
     );
 
     /**
-     * Downloads render-relevant state: previous/current packed xyz positions, ages, lifetimes, sizes, colors and rotations.
+     * Downloads render-relevant state: previous/current packed xyz positions, ages, lifetimes, sizes, colors, rotations and sprite palette indices.
      * Output arrays may be larger than the active count; only active prefixes are written.
      */
     public static native int nativeDownloadParticleRenderSnapshot(
@@ -105,8 +105,11 @@ public final class NativeBridge {
             float[] lifetimesOut,
             float[] sizesOut,
             float[] colorsOut,
-            float[] rotationsOut
+            float[] rotationsOut,
+            int[] spriteIndicesOut
     );
+
+    public static native int nativeSetParticleSpriteIndices(long handle, int[] spriteIndices);
 
     /** Downloads stable particle IDs in the same order as the particle data arrays. */
     public static native int nativeDownloadParticleIds(long handle, long[] idsOut);
