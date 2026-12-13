@@ -1,6 +1,7 @@
 package net.kztmc.sodiumrust.mixin.client;
 
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import net.kztmc.sodiumrust.particle.StagedVertexBufferProfile;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -10,12 +11,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool")
 public abstract class StagedVertexBufferPoolMixin {
     @Inject(method = "acquire", at = @At("HEAD"))
-    private void sodiumRust$recordAcquireRequest(Object device, int minSize, CallbackInfoReturnable<GpuBuffer> cir) {
+    private void sodiumRust$recordAcquireRequest(GpuDevice device, int minSize, CallbackInfoReturnable<GpuBuffer> cir) {
         StagedVertexBufferProfile.recordAcquireRequest(minSize);
     }
 
     @Inject(method = "acquire", at = @At("RETURN"))
-    private void sodiumRust$recordAcquiredBuffer(Object device, int minSize, CallbackInfoReturnable<GpuBuffer> cir) {
+    private void sodiumRust$recordAcquiredBuffer(GpuDevice device, int minSize, CallbackInfoReturnable<GpuBuffer> cir) {
         GpuBuffer buffer = cir.getReturnValue();
         if (buffer != null) StagedVertexBufferProfile.recordAcquiredBuffer(buffer.size());
     }
