@@ -119,6 +119,7 @@ public final class RustParticleRenderer {
         float[] ages = SNAPSHOT.ages();
         float[] lifetimes = SNAPSHOT.lifetimes();
         float[] sizes = SNAPSHOT.sizes();
+        float[] colors = SNAPSHOT.colors();
 
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
@@ -130,7 +131,11 @@ public final class RustParticleRenderer {
             float lifetime = Math.max(lifetimes[i], 0.0001f);
             float remaining = Math.max(0.0f, 1.0f - ages[i] / lifetime);
             float fade = Math.min(1.0f, remaining * 4.0f);
-            float alpha = 0.9f * fade;
+            int colorOffset = i * 4;
+            float red = colors[colorOffset];
+            float green = colors[colorOffset + 1];
+            float blue = colors[colorOffset + 2];
+            float alpha = colors[colorOffset + 3] * fade;
 
             float rx = RIGHT.x * halfSize;
             float ry = RIGHT.y * halfSize;
@@ -141,7 +146,7 @@ public final class RustParticleRenderer {
 
             vertices.addVertex(POSITION_MATRIX,
                     centerX - rx - ux, centerY - ry - uy, centerZ - rz - uz)
-                    .setUv(u0, v1).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
+                    .setUv(u0, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX + rx - ux, centerY + ry - uy, centerZ + rz - uz)
                     .setUv(u1, v1).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
