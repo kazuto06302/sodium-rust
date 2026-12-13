@@ -18,19 +18,22 @@ public final class JavaBenchmarkParticle extends SingleQuadParticle {
     private double velocityX;
     private double velocityY;
     private double velocityZ;
+    private final boolean renderOnly;
 
     public JavaBenchmarkParticle(
             ClientLevel level,
             double x, double y, double z,
             double velocityX, double velocityY, double velocityZ,
             TextureAtlasSprite sprite,
-            int lifetimeTicks
+            int lifetimeTicks,
+            boolean renderOnly
     ) {
         super(level, x, y, z, 0.0, 0.0, 0.0, sprite);
         this.velocityX = velocityX;
         this.velocityY = velocityY;
         this.velocityZ = velocityZ;
         this.lifetime = Math.max(1, lifetimeTicks);
+        this.renderOnly = renderOnly;
         this.hasPhysics = false;
     }
 
@@ -41,6 +44,8 @@ public final class JavaBenchmarkParticle extends SingleQuadParticle {
 
     @Override
     public void tick() {
+        if (renderOnly) return;
+
         boolean sampled = (++tickInvocationCounter & SAMPLE_MASK) == 0L;
         long start = sampled ? System.nanoTime() : 0L;
         try {
