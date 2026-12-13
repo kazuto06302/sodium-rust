@@ -61,10 +61,12 @@ public final class RustParticleRenderer {
 
     private static final int PROFILE_INTERVAL_FRAMES = 30;
     private static long snapshotNanos;
-    private static long vertexBuildUploadNanos;
+    private static long vertexBuildNanos;
+    private static long uploadNanos;
     private static long submissionNanos;
     private static long maxSnapshotNanos;
-    private static long maxVertexBuildUploadNanos;
+    private static long maxVertexBuildNanos;
+    private static long maxUploadNanos;
     private static long maxSubmissionNanos;
     private static int profileFrames;
 
@@ -141,6 +143,7 @@ public final class RustParticleRenderer {
         float[] rotations = SNAPSHOT.rotations();
         int[] spriteIndices = SNAPSHOT.spriteIndices();
 
+        long vertexBuildStarted = System.nanoTime();
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
             float centerX = (float) (Mth.lerp(partialTick, previousPositions[offset], positions[offset]) - cameraPos.x);
@@ -191,9 +194,13 @@ public final class RustParticleRenderer {
                     .setUv(u0, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
         }
 
+        recordVertexBuildTime(System.nanoTime() - vertexBuildStarted);
+
+        long uploadStarted = System.nanoTime();
         stagedBuffer.upload();
+        recordUploadTime(System.nanoTime() - uploadStarted);
+
         pendingDraw = draw;
-        recordVertexBuildUploadTime(System.nanoTime() - started);
     }
 
     public static void draw(RenderPass renderPass) {
@@ -243,9 +250,14 @@ public final class RustParticleRenderer {
         maxSnapshotNanos = Math.max(maxSnapshotNanos, elapsedNanos);
     }
 
-    private static void recordVertexBuildUploadTime(long elapsedNanos) {
-        vertexBuildUploadNanos += elapsedNanos;
-        maxVertexBuildUploadNanos = Math.max(maxVertexBuildUploadNanos, elapsedNanos);
+    private static void recordVertexBuildTime(long elapsedNanos) {
+        vertexBuildNanos += elapsedNanos;
+        maxVertexBuildNanos = Math.max(maxVertexBuildNanos, elapsedNanos);
+    }
+
+    private static void recordUploadTime(long elapsedNanos) {
+        uploadNanos += elapsedNanos;
+        maxUploadNanos = Math.max(maxUploadNanos, elapsedNanos);
     }
 
     private static void recordSubmissionTime(long elapsedNanos, int particleCount) {
@@ -258,17 +270,20 @@ public final class RustParticleRenderer {
 
         double divisor = profileFrames;
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), vertexBuildUploadAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), vertexBuildAvg={} ms (max={} ms), uploadAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
-                formatMs(vertexBuildUploadNanos / divisor), formatMs(maxVertexBuildUploadNanos),
+                formatMs(vertexBuildNanos / divisor), formatMs(maxVertexBuildNanos),
+                formatMs(uploadNanos / divisor), formatMs(maxUploadNanos),
                 formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos)
         );
         snapshotNanos = 0L;
-        vertexBuildUploadNanos = 0L;
+        vertexBuildNanos = 0L;
+        uploadNanos = 0L;
         submissionNanos = 0L;
         maxSnapshotNanos = 0L;
-        maxVertexBuildUploadNanos = 0L;
+        maxVertexBuildNanos = 0L;
+        maxUploadNanos = 0L;
         maxSubmissionNanos = 0L;
         profileFrames = 0;
     }
