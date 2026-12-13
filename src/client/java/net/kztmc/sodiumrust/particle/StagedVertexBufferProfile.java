@@ -23,6 +23,38 @@ public final class StagedVertexBufferProfile {
     private static long reusedCount;
     private static long requestedBytes;
     private static long acquiredBytes;
+    private static long encoderCreateNanos, mapNanos, vertexStagingCopyNanos, sortIndexNanos;
+    private static long vertexStagingBytes;
+    private static int encoderCreateCalls, mapCalls, vertexStagingCopyCalls, sortIndexCalls;
+    private static long phaseStarted;
+
+    public static void beginEncoderCreate() { if (transferActive) phaseStarted = System.nanoTime(); }
+    public static void endEncoderCreate() { recordPhase(0); }
+    public static void beginMap() { if (transferActive) phaseStarted = System.nanoTime(); }
+    public static void endMap() { recordPhase(1); }
+    public static void beginVertexStagingCopy() { if (transferActive) phaseStarted = System.nanoTime(); }
+    public static void endVertexStagingCopy(int bytes) {
+        if (phaseStarted != 0L) { vertexStagingCopyNanos += System.nanoTime() - phaseStarted; vertexStagingCopyCalls++; vertexStagingBytes += Math.max(0, bytes); phaseStarted = 0L; }
+    }
+    public static void beginSortIndex() { if (transferActive) phaseStarted = System.nanoTime(); }
+    public static void endSortIndex() { recordPhase(2); }
+    private static void recordPhase(int phase) {
+        if (phaseStarted == 0L) return;
+        long elapsed = System.nanoTime() - phaseStarted;
+        if (phase == 0) { encoderCreateNanos += elapsed; encoderCreateCalls++; }
+        else if (phase == 1) { mapNanos += elapsed; mapCalls++; }
+        else { sortIndexNanos += elapsed; sortIndexCalls++; }
+        phaseStarted = 0L;
+    }
+    public static long consumeEncoderCreateNanos() { long v=encoderCreateNanos; encoderCreateNanos=0; return v; }
+    public static long consumeMapNanos() { long v=mapNanos; mapNanos=0; return v; }
+    public static long consumeVertexStagingCopyNanos() { long v=vertexStagingCopyNanos; vertexStagingCopyNanos=0; return v; }
+    public static long consumeSortIndexNanos() { long v=sortIndexNanos; sortIndexNanos=0; return v; }
+    public static int consumeEncoderCreateCalls() { int v=encoderCreateCalls; encoderCreateCalls=0; return v; }
+    public static int consumeMapCalls() { int v=mapCalls; mapCalls=0; return v; }
+    public static int consumeVertexStagingCopyCalls() { int v=vertexStagingCopyCalls; vertexStagingCopyCalls=0; return v; }
+    public static int consumeSortIndexCalls() { int v=sortIndexCalls; sortIndexCalls=0; return v; }
+    public static long consumeVertexStagingBytes() { long v=vertexStagingBytes; vertexStagingBytes=0; return v; }
 
     private StagedVertexBufferProfile() {}
 
