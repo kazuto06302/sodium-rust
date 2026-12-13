@@ -135,3 +135,10 @@ The runtime advances these particles once per client tick and extracts them thro
 ## Fabric particle-provider integration
 
 `RustParticles.RENDERED_TYPE` is a registered particle type whose client provider queues spawn requests for the Rust renderer and returns no vanilla `Particle` instance. Other mods or Sodium-Rust code can request it through the normal `ClientLevel.addParticle(...)` path. Requests are accumulated in reusable primitive staging arrays and flushed to Rust as a single batch at the end of the client tick. The initial provider uses a built-in glitter sprite, white color, half-size `0.12`, and lifetime `2.5` seconds. Run `/sodiumrust renderer provider <count>` to test the Fabric provider path. This is a dedicated opt-in particle type; existing vanilla particle types and providers are not intercepted.
+
+
+## Comparing Java and Rust rendering
+
+The existing `/sodiumrust benchmark rust` path runs the Rust simulation but keeps the particles in Minecraft's normal `ParticleEngine` / `SingleQuadParticle` rendering path. During this mode, Java-side render profiling records `ParticleEngine.extract`, `QuadParticleFeatureRenderer.prepareGroup`, `finishPrepare`, and `executeGroup`. `QuadParticleRenderState.buildLayer` is also reported as a diagnostic subset of `prepareGroup` and must not be added to the total a second time.
+
+Compare that output against `/sodiumrust renderer provider 10000`, which uses the Rust custom renderer. Both profiles are CPU-side measurements; they do not directly measure GPU execution or FPS. Keep resolution, camera, shader pack, scene, and particle count fixed, stop the previous run before starting the next, and compare several stable 30-frame windows. The Java baseline still uses per-particle Java objects and the standard particle feature renderer, while the Rust path uses a compact native snapshot and a single custom batch; this measures the complete client-side rendering path, not an isolated GPU-only difference.
