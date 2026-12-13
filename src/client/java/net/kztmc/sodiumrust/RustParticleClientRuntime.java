@@ -43,7 +43,7 @@ public final class RustParticleClientRuntime {
     private static float[] queuedVelocities = new float[0];
     private static int queuedParticleCount;
 
-    private enum BenchmarkMode { IDLE, JAVA, JAVA_RENDER, RUST, RENDER_TEST, RENDERED }
+    private enum BenchmarkMode { IDLE, JAVA, JAVA_RENDER, RUST, RENDER_TEST, RENDERED, COMPARE_RENDER }
 
     private RustParticleClientRuntime() {}
 
@@ -66,6 +66,8 @@ public final class RustParticleClientRuntime {
                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST, DEFAULT_BATCH_SIZE)))
                                 .then(literal("render").executes(context ->
                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER, DEFAULT_BATCH_SIZE)))
+                                .then(literal("compare").executes(context ->
+                                        startCompareRenderBenchmark(context.getSource().getClient(), DEFAULT_BATCH_SIZE)))
                                 .then(literal("stop").executes(context -> {
                                     stopBenchmark();
                                     context.getSource().sendFeedback(Component.literal("Sodium-Rust benchmark stopped."));
@@ -81,6 +83,9 @@ public final class RustParticleClientRuntime {
                                                                 IntegerArgumentType.getInteger(context, "particles"))))
                                                 .then(literal("render").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER,
+                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                                .then(literal("compare").executes(context ->
+                                                        startCompareRenderBenchmark(context.getSource().getClient(),
                                                                 IntegerArgumentType.getInteger(context, "particles"))))
                                         )
                                 )
@@ -160,9 +165,11 @@ public final class RustParticleClientRuntime {
 
         flushQueuedParticles(level);
 
-        if ((benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED) && buffer != null) {
+        if ((benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED
+                || benchmarkMode == BenchmarkMode.COMPARE_RENDER) && buffer != null) {
             try {
-                int activeCount = buffer.update(DELTA_TIME, GRAVITY);
+                float gravity = benchmarkMode == BenchmarkMode.COMPARE_RENDER ? 0.0f : GRAVITY;
+                int activeCount = buffer.update(DELTA_TIME, gravity);
                 if (activeCount == 0) {
                     benchmarkMode = BenchmarkMode.IDLE;
                     SodiumRustClient.LOGGER.info("Rust-managed particle rendering stopped: no active particles remain.");
@@ -182,6 +189,40 @@ public final class RustParticleClientRuntime {
         } else if (benchmarkMode == BenchmarkMode.JAVA) {
             recordJavaMetrics();
         }
+    }
+
+    private static int startCompareRenderBenchmark(Minecraft client, int count) {
+        if (!SodiumRustClient.isRuntimeReady() || client.level == null || client.player == null) {
+            return 0;
+        }
+        if (client.level != activeLevel || buffer == null) {
+            resetForLevel(client.level);
+        }
+
+        clearBenchmarkParticles();
+        resetRustBuffer();
+        resetMetrics();
+        JavaParticleRenderProfile.reset();
+
+        float[][] data = createStaticRenderBatchData(client.player, count);
+        float[] positions = data[0];
+        float[] velocities = data[1];
+        float[] lifetimes = new float[count];
+        java.util.Arrays.fill(lifetimes, 3600.0f);
+
+        benchmarkMode = BenchmarkMode.COMPARE_RENDER;
+        spawnJavaBatch(client, client.player, count, true);
+        buffer.spawnBatchAndGetIds(positions, velocities, lifetimes);
+
+        client.player.sendOverlayMessage(Component.literal(
+                "Started parallel Java/Rust render comparison: " + count
+                        + " particles per renderer (20,000 total at default). Use /sodiumrust benchmark stop to finish."
+        ));
+        SodiumRustClient.LOGGER.info(
+                "Started parallel Java/Rust render comparison: javaParticles={}, rustParticles={}.",
+                javaBenchmarkParticles.size(), count
+        );
+        return 1;
     }
 
     private static int startRenderTest(Minecraft client, int count) {
@@ -369,8 +410,8 @@ public final class RustParticleClientRuntime {
     }
 
     public static boolean isRendererActive() {
-        return (benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED)
-                && buffer != null;
+        return (benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED
+                || benchmarkMode == BenchmarkMode.COMPARE_RENDER) && buffer != null;
     }
 
     public static boolean isRenderTestActive() {
@@ -566,12 +607,12 @@ public final class RustParticleClientRuntime {
     }
 
     public static boolean isJavaRendererBenchmarkActive() {
-        return (benchmarkMode == BenchmarkMode.RUST || benchmarkMode == BenchmarkMode.JAVA_RENDER)
-                && buffer != null;
+        return (benchmarkMode == BenchmarkMode.RUST || benchmarkMode == BenchmarkMode.JAVA_RENDER
+                || benchmarkMode == BenchmarkMode.COMPARE_RENDER) && buffer != null;
     }
 
     public static boolean isStaticJavaRenderBenchmarkActive() {
-        return benchmarkMode == BenchmarkMode.JAVA_RENDER;
+        return benchmarkMode == BenchmarkMode.JAVA_RENDER || benchmarkMode == BenchmarkMode.COMPARE_RENDER;
     }
 
     private static void resetMetrics() {
