@@ -72,7 +72,15 @@ public final class RustParticleRenderer {
     private static long stagingFinalizeNanos;
     private static long gpuTransferNanos;
     private static long uploadOtherNanos;
+    private static long poolAcquireNanos;
+    private static long commandWriteNanos;
+    private static long commandCopyNanos;
     private static long submissionNanos;
+    private static long maxPoolAcquireNanos;
+    private static long maxCommandWriteNanos;
+    private static long maxCommandCopyNanos;
+    private static int commandWriteCalls;
+    private static int commandCopyCalls;
     private static long maxSnapshotNanos;
     private static long maxGeometryComputeNanos;
     private static long maxVertexWriteNanos;
@@ -241,7 +249,13 @@ public final class RustParticleRenderer {
         long uploadElapsed = System.nanoTime() - uploadStarted;
         long finalizeElapsed = StagedVertexBufferProfile.consumeFinalizeNanos();
         long transferElapsed = StagedVertexBufferProfile.consumeTransferNanos();
-        recordUploadPhases(uploadElapsed, finalizeElapsed, transferElapsed);
+        long poolAcquireElapsed = StagedVertexBufferProfile.consumePoolAcquireNanos();
+        long commandWriteElapsed = StagedVertexBufferProfile.consumeWriteToBufferNanos();
+        long commandCopyElapsed = StagedVertexBufferProfile.consumeCopyToBufferNanos();
+        int writeCalls = StagedVertexBufferProfile.consumeWriteToBufferCalls();
+        int copyCalls = StagedVertexBufferProfile.consumeCopyToBufferCalls();
+        recordUploadPhases(uploadElapsed, finalizeElapsed, transferElapsed,
+                poolAcquireElapsed, commandWriteElapsed, commandCopyElapsed, writeCalls, copyCalls);
 
         pendingDraw = draw;
     }
@@ -313,14 +327,24 @@ public final class RustParticleRenderer {
         preparedQuadPositions = new float[capacity * 12];
     }
 
-    private static void recordUploadPhases(long totalNanos, long finalizeNanos, long transferNanos) {
+    private static void recordUploadPhases(long totalNanos, long finalizeNanos, long transferNanos,
+            long poolAcquireElapsed, long commandWriteElapsed, long commandCopyElapsed,
+            int writeCalls, int copyCalls) {
         long otherNanos = Math.max(0L, totalNanos - finalizeNanos - transferNanos);
         stagingFinalizeNanos += finalizeNanos;
         gpuTransferNanos += transferNanos;
         uploadOtherNanos += otherNanos;
+        poolAcquireNanos += poolAcquireElapsed;
+        commandWriteNanos += commandWriteElapsed;
+        commandCopyNanos += commandCopyElapsed;
+        commandWriteCalls += writeCalls;
+        commandCopyCalls += copyCalls;
         maxStagingFinalizeNanos = Math.max(maxStagingFinalizeNanos, finalizeNanos);
         maxGpuTransferNanos = Math.max(maxGpuTransferNanos, transferNanos);
         maxUploadOtherNanos = Math.max(maxUploadOtherNanos, otherNanos);
+        maxPoolAcquireNanos = Math.max(maxPoolAcquireNanos, poolAcquireElapsed);
+        maxCommandWriteNanos = Math.max(maxCommandWriteNanos, commandWriteElapsed);
+        maxCommandCopyNanos = Math.max(maxCommandCopyNanos, commandCopyElapsed);
     }
 
     private static void recordSubmissionTime(long elapsedNanos, int particleCount) {
@@ -337,13 +361,17 @@ public final class RustParticleRenderer {
         long poolRequestedBytes = StagedVertexBufferProfile.consumeRequestedBytes();
         long poolAcquiredBytes = StagedVertexBufferProfile.consumeAcquiredBytes();
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), gpuTransferAvg={} ms (max={} ms), uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), gpuTransferAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), transferOtherAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
                 formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
                 formatMs(vertexWriteNanos / divisor), formatMs(maxVertexWriteNanos),
                 formatMs(stagingFinalizeNanos / divisor), formatMs(maxStagingFinalizeNanos),
                 formatMs(gpuTransferNanos / divisor), formatMs(maxGpuTransferNanos),
+                formatMs(poolAcquireNanos / divisor), formatMs(maxPoolAcquireNanos),
+                formatMs(commandWriteNanos / divisor), formatMs(maxCommandWriteNanos), commandWriteCalls,
+                formatMs(commandCopyNanos / divisor), formatMs(maxCommandCopyNanos), commandCopyCalls,
+                formatMs(Math.max(0L, gpuTransferNanos - poolAcquireNanos - commandWriteNanos - commandCopyNanos) / divisor),
                 formatMs(uploadOtherNanos / divisor), formatMs(maxUploadOtherNanos),
                 formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos),
                 poolAcquires, poolReuses,
@@ -357,6 +385,11 @@ public final class RustParticleRenderer {
         stagingFinalizeNanos = 0L;
         gpuTransferNanos = 0L;
         uploadOtherNanos = 0L;
+        poolAcquireNanos = 0L;
+        commandWriteNanos = 0L;
+        commandCopyNanos = 0L;
+        commandWriteCalls = 0;
+        commandCopyCalls = 0;
         submissionNanos = 0L;
         maxSnapshotNanos = 0L;
         maxGeometryComputeNanos = 0L;
@@ -364,6 +397,9 @@ public final class RustParticleRenderer {
         maxStagingFinalizeNanos = 0L;
         maxGpuTransferNanos = 0L;
         maxUploadOtherNanos = 0L;
+        maxPoolAcquireNanos = 0L;
+        maxCommandWriteNanos = 0L;
+        maxCommandCopyNanos = 0L;
         maxSubmissionNanos = 0L;
         profileFrames = 0;
     }
