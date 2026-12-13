@@ -15,6 +15,7 @@ public final class StagedVertexBufferProfile {
     private static int writeToBufferCalls;
     private static int copyToBufferCalls;
     private static boolean transferActive;
+    private static boolean uploadActive;
     private static long acquireCount;
     private static long reusedCount;
     private static long requestedBytes;
@@ -40,7 +41,9 @@ public final class StagedVertexBufferProfile {
             transferStarted = 0L;
         }
     }
-    public static void beginPoolAcquire() { if (transferActive) poolAcquireStarted = System.nanoTime(); }
+    public static void beginUpload() { uploadActive = true; }
+    public static void endUpload() { uploadActive = false; }
+    public static void beginPoolAcquire() { if (uploadActive) poolAcquireStarted = System.nanoTime(); }
     public static void endPoolAcquire() {
         if (poolAcquireStarted != 0L) { poolAcquireNanos += System.nanoTime() - poolAcquireStarted; poolAcquireStarted = 0L; }
     }
