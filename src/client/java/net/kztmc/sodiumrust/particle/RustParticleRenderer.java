@@ -333,7 +333,7 @@ public final class RustParticleRenderer {
 
         double divisor = profileFrames;
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), uploadAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), gpuTransferAvg={} ms (max={} ms), uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
                 formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
