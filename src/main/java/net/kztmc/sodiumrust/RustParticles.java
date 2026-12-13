@@ -13,6 +13,12 @@ public final class RustParticles {
             FabricParticleTypes.simple(true)
     );
 
+    public static final SimpleParticleType RENDERED_TYPE = Registry.register(
+            BuiltInRegistries.PARTICLE_TYPE,
+            Identifier.fromNamespaceAndPath("sodium-rust", "rust_rendered_particle"),
+            FabricParticleTypes.simple(true)
+    );
+
     public static final SimpleParticleType JAVA_BENCHMARK_TYPE = Registry.register(
             BuiltInRegistries.PARTICLE_TYPE,
             Identifier.fromNamespaceAndPath("sodium-rust", "java_benchmark_particle"),
