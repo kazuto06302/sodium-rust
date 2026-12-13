@@ -53,7 +53,6 @@ public final class RustParticleRenderer {
     private static final Vector4f COLOR_MODULATOR = new Vector4f(1.0f, 1.0f, 1.0f, 1.0f);
     private static final Vector3f MODEL_OFFSET = new Vector3f();
     private static final Matrix4f TEXTURE_MATRIX = new Matrix4f();
-    private static final Matrix4f POSITION_MATRIX = new Matrix4f();
 
     private static final RustParticleRenderSnapshot SNAPSHOT = new RustParticleRenderSnapshot();
     private static final Vector3f RIGHT = new Vector3f();
@@ -218,16 +217,16 @@ public final class RustParticleRenderer {
             float blue = colors[colorOffset + 2];
             float alpha = preparedAlphas[i];
 
-            vertices.addVertex(POSITION_MATRIX,
+            vertices.addVertex(
                     preparedQuadPositions[vertexOffset], preparedQuadPositions[vertexOffset + 1], preparedQuadPositions[vertexOffset + 2])
                     .setUv(u0, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
-            vertices.addVertex(POSITION_MATRIX,
+            vertices.addVertex(
                     preparedQuadPositions[vertexOffset + 3], preparedQuadPositions[vertexOffset + 4], preparedQuadPositions[vertexOffset + 5])
                     .setUv(u1, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
-            vertices.addVertex(POSITION_MATRIX,
+            vertices.addVertex(
                     preparedQuadPositions[vertexOffset + 6], preparedQuadPositions[vertexOffset + 7], preparedQuadPositions[vertexOffset + 8])
                     .setUv(u1, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
-            vertices.addVertex(POSITION_MATRIX,
+            vertices.addVertex(
                     preparedQuadPositions[vertexOffset + 9], preparedQuadPositions[vertexOffset + 10], preparedQuadPositions[vertexOffset + 11])
                     .setUv(u0, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
         }
