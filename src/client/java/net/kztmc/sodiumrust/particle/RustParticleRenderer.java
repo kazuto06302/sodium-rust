@@ -364,6 +364,8 @@ public final class RustParticleRenderer {
         long poolAcquiredBytes = StagedVertexBufferProfile.consumeAcquiredBytes();
         long frameEncoderSubmitNanos = StagedVertexBufferProfile.consumeEncoderSubmitNanos();
         int frameEncoderSubmitCalls = StagedVertexBufferProfile.consumeEncoderSubmitCalls();
+        encoderSubmitNanos += frameEncoderSubmitNanos;
+        maxEncoderSubmitNanos = Math.max(maxEncoderSubmitNanos, frameEncoderSubmitNanos);
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
                 "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), transferTotalAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), frameEncoderSubmitAvg={} ms (max={} ms, calls={}), transferResidualAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
                 particleCount, profileFrames,
@@ -393,6 +395,7 @@ public final class RustParticleRenderer {
         poolAcquireNanos = 0L;
         commandWriteNanos = 0L;
         commandCopyNanos = 0L;
+        encoderSubmitNanos = 0L;
         commandWriteCalls = 0;
         commandCopyCalls = 0;
         submissionNanos = 0L;
