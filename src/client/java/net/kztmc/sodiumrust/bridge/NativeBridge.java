@@ -99,6 +99,7 @@ public final class NativeBridge {
      */
     public static native int nativeDownloadParticleRenderSnapshot(
             long handle,
+            float[] previousPositionsOut,
             float[] positionsOut,
             float[] agesOut,
             float[] lifetimesOut
