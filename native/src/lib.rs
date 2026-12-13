@@ -222,6 +222,27 @@ impl ParticleBuffer {
         Ok(())
     }
 
+    /// Appends particles with all render attributes initialized in the same operation.
+    fn spawn_batch_with_attributes(&mut self, positions: &[f32], velocities: &[f32], lifetimes: &[f32],
+        sizes: &[f32], colors: &[f32], rotations: &[f32], sprite_indices: &[jint]) -> Result<(), ()> {
+        let count = lifetimes.len();
+        if sizes.len() != count || colors.len() != count.checked_mul(4).ok_or(())?
+            || rotations.len() != count || sprite_indices.len() != count
+            || sizes.iter().any(|v| !v.is_finite() || *v <= 0.0)
+            || colors.iter().any(|v| !v.is_finite() || !(0.0..=1.0).contains(v))
+            || rotations.iter().any(|v| !v.is_finite())
+            || sprite_indices.iter().any(|v| !(0..PARTICLE_SPRITE_COUNT).contains(v)) {
+            return Err(());
+        }
+        self.spawn_batch(positions, velocities, lifetimes)?;
+        let start = self.len() - count;
+        self.sizes[start..].copy_from_slice(sizes);
+        self.colors[start * 4..].copy_from_slice(colors);
+        self.rotations[start..].copy_from_slice(rotations);
+        self.sprite_indices[start..].copy_from_slice(sprite_indices);
+        Ok(())
+    }
+
     fn compact_expired(&mut self) {
         let mut write = 0usize;
         for read in 0..self.len() {
@@ -564,6 +585,51 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSpawn
         }
     };
     status
+}
+
+/// Appends particles with render attributes initialized alongside simulation state.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeSpawnParticlesWithAttributes<'local>(
+    mut env: JNIEnv<'local>, _class: JClass<'local>, handle: jlong,
+    positions_array: JFloatArray<'local>, velocities_array: JFloatArray<'local>,
+    lifetimes_array: JFloatArray<'local>, sizes_array: JFloatArray<'local>,
+    colors_array: JFloatArray<'local>, rotations_array: JFloatArray<'local>,
+    sprite_indices_array: JIntArray<'local>,
+) -> jint {
+    if !is_initialized() { return STATUS_NOT_INITIALIZED; }
+    let count = match env.get_array_length(&lifetimes_array) { Ok(v) => v as usize, Err(_) => return STATUS_JNI_ERROR };
+    let vector_len = match count.checked_mul(3) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
+    let color_len = match count.checked_mul(4) { Some(v) => v, None => return STATUS_INVALID_ARGUMENT };
+    let lengths = (env.get_array_length(&positions_array), env.get_array_length(&velocities_array),
+        env.get_array_length(&sizes_array), env.get_array_length(&colors_array),
+        env.get_array_length(&rotations_array), env.get_array_length(&sprite_indices_array));
+    let (Ok(p), Ok(v), Ok(s), Ok(c), Ok(r), Ok(si)) = lengths else { return STATUS_JNI_ERROR; };
+    if p as usize != vector_len || v as usize != vector_len || s as usize != count
+        || c as usize != color_len || r as usize != count || si as usize != count {
+        return STATUS_INVALID_ARGUMENT;
+    }
+    let mut positions = vec![0.0f32; vector_len];
+    let mut velocities = vec![0.0f32; vector_len];
+    let mut lifetimes = vec![0.0f32; count];
+    let mut sizes = vec![0.0f32; count];
+    let mut colors = vec![0.0f32; color_len];
+    let mut rotations = vec![0.0f32; count];
+    let mut sprite_indices = vec![0 as jint; count];
+    if env.get_float_array_region(&positions_array, 0, &mut positions).is_err()
+        || env.get_float_array_region(&velocities_array, 0, &mut velocities).is_err()
+        || env.get_float_array_region(&lifetimes_array, 0, &mut lifetimes).is_err()
+        || env.get_float_array_region(&sizes_array, 0, &mut sizes).is_err()
+        || env.get_float_array_region(&colors_array, 0, &mut colors).is_err()
+        || env.get_float_array_region(&rotations_array, 0, &mut rotations).is_err()
+        || env.get_int_array_region(&sprite_indices_array, 0, &mut sprite_indices).is_err() {
+        return STATUS_JNI_ERROR;
+    }
+    let shared = match get_buffer(handle) { Ok(v) => v, Err(status) => return status };
+    let mut buffer = lock_unpoisoned(&shared);
+    match buffer.spawn_batch_with_attributes(&positions, &velocities, &lifetimes, &sizes, &colors, &rotations, &sprite_indices) {
+        Ok(()) => STATUS_SUCCESS,
+        Err(()) => STATUS_INVALID_ARGUMENT,
+    }
 }
 
 /// Returns the current number of live particles.
