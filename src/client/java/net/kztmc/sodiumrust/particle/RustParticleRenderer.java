@@ -59,6 +59,15 @@ public final class RustParticleRenderer {
     private static int extractedCount;
     private static float partialTick;
 
+    private static final int PROFILE_INTERVAL_FRAMES = 120;
+    private static long snapshotNanos;
+    private static long vertexBuildUploadNanos;
+    private static long submissionNanos;
+    private static long maxSnapshotNanos;
+    private static long maxVertexBuildUploadNanos;
+    private static long maxSubmissionNanos;
+    private static int profileFrames;
+
     private RustParticleRenderer() {}
 
     public static void initialize() {
@@ -80,8 +89,10 @@ public final class RustParticleRenderer {
             return;
         }
 
+        long started = System.nanoTime();
         partialTick = context.deltaTracker().getGameTimeDeltaPartialTick(false);
         extractedCount = RustParticleClientRuntime.captureRenderSnapshot(SNAPSHOT);
+        recordSnapshotTime(System.nanoTime() - started);
     }
 
     private static void prepare(LevelTerrainRenderContext context) {
@@ -90,6 +101,7 @@ public final class RustParticleRenderer {
             return;
         }
 
+        long started = System.nanoTime();
         RenderPipeline pipeline = PIPELINE;
         VertexFormat format = pipeline.getVertexFormatBinding(0);
         if (format == null) {
@@ -181,6 +193,7 @@ public final class RustParticleRenderer {
 
         stagedBuffer.upload();
         pendingDraw = draw;
+        recordVertexBuildUploadTime(System.nanoTime() - started);
     }
 
     public static void draw(RenderPass renderPass) {
@@ -209,6 +222,7 @@ public final class RustParticleRenderer {
                 TEXTURE_MATRIX
         );
 
+        long started = System.nanoTime();
         renderPass.pushDebugGroup(() -> "Sodium-Rust textured particle renderer");
         renderPass.setPipeline(RenderSystem.getCompiledPipeline(PIPELINE));
         RenderSystem.bindDefaultUniforms(renderPass);
@@ -221,6 +235,46 @@ public final class RustParticleRenderer {
         renderPass.popDebugGroup();
 
         pendingDraw = null;
+        recordSubmissionTime(System.nanoTime() - started, extractedCount);
+    }
+
+    private static void recordSnapshotTime(long elapsedNanos) {
+        snapshotNanos += elapsedNanos;
+        maxSnapshotNanos = Math.max(maxSnapshotNanos, elapsedNanos);
+    }
+
+    private static void recordVertexBuildUploadTime(long elapsedNanos) {
+        vertexBuildUploadNanos += elapsedNanos;
+        maxVertexBuildUploadNanos = Math.max(maxVertexBuildUploadNanos, elapsedNanos);
+    }
+
+    private static void recordSubmissionTime(long elapsedNanos, int particleCount) {
+        submissionNanos += elapsedNanos;
+        maxSubmissionNanos = Math.max(maxSubmissionNanos, elapsedNanos);
+        profileFrames++;
+        if (profileFrames < PROFILE_INTERVAL_FRAMES) {
+            return;
+        }
+
+        double divisor = profileFrames;
+        net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), vertexBuildUploadAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
+                particleCount, profileFrames,
+                formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
+                formatMs(vertexBuildUploadNanos / divisor), formatMs(maxVertexBuildUploadNanos),
+                formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos)
+        );
+        snapshotNanos = 0L;
+        vertexBuildUploadNanos = 0L;
+        submissionNanos = 0L;
+        maxSnapshotNanos = 0L;
+        maxVertexBuildUploadNanos = 0L;
+        maxSubmissionNanos = 0L;
+        profileFrames = 0;
+    }
+
+    private static String formatMs(long nanos) {
+        return String.format(java.util.Locale.ROOT, "%.4f", nanos / 1_000_000.0);
     }
 
     public static void close() {
