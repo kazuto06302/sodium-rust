@@ -8,6 +8,7 @@ import net.kztmc.sodiumrust.compute.ParticleBuffer;
 import net.kztmc.sodiumrust.particle.JavaBenchmarkParticle;
 import net.kztmc.sodiumrust.particle.RustManagedParticle;
 import net.kztmc.sodiumrust.particle.RustParticleRenderSnapshot;
+import net.kztmc.sodiumrust.particle.ParticleSprite;
 import net.kztmc.sodiumrust.particle.RustParticleRenderer;
 import net.kztmc.sodiumrust.particle.RustParticleManager;
 import net.minecraft.client.Minecraft;
@@ -181,10 +182,16 @@ public final class RustParticleClientRuntime {
 
         float[][] data = createBatchData(client.player, count);
         buffer.spawnBatch(data[0], data[1], data[2]);
+        ParticleSprite[] palette = ParticleSprite.values();
+        int[] spriteIndices = new int[count];
+        for (int i = 0; i < count; i++) {
+            spriteIndices[i] = palette[i % palette.length].index();
+        }
+        buffer.setSpriteIndices(spriteIndices);
         benchmarkMode = BenchmarkMode.RENDER_TEST;
         client.player.sendOverlayMessage(Component.literal(
                 "Started experimental Rust renderer test: " + count
-                        + " particles. These are rendered with the Minecraft particle atlas; use /sodiumrust benchmark stop to stop."
+                        + " particles with cycling particle-atlas sprites; use /sodiumrust benchmark stop to stop."
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
         return 1;
