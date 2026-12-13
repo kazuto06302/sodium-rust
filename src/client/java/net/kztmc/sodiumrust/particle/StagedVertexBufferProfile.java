@@ -12,8 +12,6 @@ public final class StagedVertexBufferProfile {
     private static long writeToBufferNanos;
     private static long copyToBufferStarted;
     private static long copyToBufferNanos;
-    private static long uploadDrawsStarted;
-    private static long uploadDrawsNanos;
     private static long encoderSubmitStarted;
     private static long encoderSubmitNanos;
     private static int writeToBufferCalls;
@@ -51,10 +49,6 @@ public final class StagedVertexBufferProfile {
     public static void endPoolAcquire() {
         if (poolAcquireStarted != 0L) { poolAcquireNanos += System.nanoTime() - poolAcquireStarted; poolAcquireStarted = 0L; }
     }
-    public static void beginUploadDraws() { if (transferActive) uploadDrawsStarted = System.nanoTime(); }
-    public static void endUploadDraws() {
-        if (uploadDrawsStarted != 0L) { uploadDrawsNanos += System.nanoTime() - uploadDrawsStarted; uploadDrawsStarted = 0L; }
-    }
     public static void beginEncoderSubmit() { if (transferActive) encoderSubmitStarted = System.nanoTime(); }
     public static void endEncoderSubmit() {
         if (encoderSubmitStarted != 0L) { encoderSubmitNanos += System.nanoTime() - encoderSubmitStarted; encoderSubmitStarted = 0L; }
@@ -77,7 +71,6 @@ public final class StagedVertexBufferProfile {
     public static long consumeTransferNanos() { long v=transferNanos; transferNanos=0L; return v; }
     public static long consumePoolAcquireNanos() { long v=poolAcquireNanos; poolAcquireNanos=0L; return v; }
     public static long consumeWriteToBufferNanos() { long v=writeToBufferNanos; writeToBufferNanos=0L; return v; }
-    public static long consumeUploadDrawsNanos() { long v=uploadDrawsNanos; uploadDrawsNanos=0L; return v; }
     public static long consumeEncoderSubmitNanos() { long v=encoderSubmitNanos; encoderSubmitNanos=0L; return v; }
     public static long consumeCopyToBufferNanos() { long v=copyToBufferNanos; copyToBufferNanos=0L; return v; }
     public static int consumeWriteToBufferCalls() { int v=writeToBufferCalls; writeToBufferCalls=0; return v; }
