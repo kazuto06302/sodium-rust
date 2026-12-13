@@ -69,12 +69,16 @@ public final class RustParticleRenderer {
     private static long snapshotNanos;
     private static long geometryComputeNanos;
     private static long vertexWriteNanos;
-    private static long uploadNanos;
+    private static long stagingFinalizeNanos;
+    private static long gpuTransferNanos;
+    private static long uploadOtherNanos;
     private static long submissionNanos;
     private static long maxSnapshotNanos;
     private static long maxGeometryComputeNanos;
     private static long maxVertexWriteNanos;
-    private static long maxUploadNanos;
+    private static long maxStagingFinalizeNanos;
+    private static long maxGpuTransferNanos;
+    private static long maxUploadOtherNanos;
     private static long maxSubmissionNanos;
     private static int profileFrames;
 
@@ -234,7 +238,10 @@ public final class RustParticleRenderer {
 
         long uploadStarted = System.nanoTime();
         stagedBuffer.upload();
-        recordUploadTime(System.nanoTime() - uploadStarted);
+        long uploadElapsed = System.nanoTime() - uploadStarted;
+        long finalizeElapsed = StagedVertexBufferProfile.consumeFinalizeNanos();
+        long transferElapsed = StagedVertexBufferProfile.consumeTransferNanos();
+        recordUploadPhases(uploadElapsed, finalizeElapsed, transferElapsed);
 
         pendingDraw = draw;
     }
@@ -306,9 +313,14 @@ public final class RustParticleRenderer {
         preparedQuadPositions = new float[capacity * 12];
     }
 
-    private static void recordUploadTime(long elapsedNanos) {
-        uploadNanos += elapsedNanos;
-        maxUploadNanos = Math.max(maxUploadNanos, elapsedNanos);
+    private static void recordUploadPhases(long totalNanos, long finalizeNanos, long transferNanos) {
+        long otherNanos = Math.max(0L, totalNanos - finalizeNanos - transferNanos);
+        stagingFinalizeNanos += finalizeNanos;
+        gpuTransferNanos += transferNanos;
+        uploadOtherNanos += otherNanos;
+        maxStagingFinalizeNanos = Math.max(maxStagingFinalizeNanos, finalizeNanos);
+        maxGpuTransferNanos = Math.max(maxGpuTransferNanos, transferNanos);
+        maxUploadOtherNanos = Math.max(maxUploadOtherNanos, otherNanos);
     }
 
     private static void recordSubmissionTime(long elapsedNanos, int particleCount) {
@@ -326,18 +338,24 @@ public final class RustParticleRenderer {
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
                 formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
                 formatMs(vertexWriteNanos / divisor), formatMs(maxVertexWriteNanos),
-                formatMs(uploadNanos / divisor), formatMs(maxUploadNanos),
+                formatMs(stagingFinalizeNanos / divisor), formatMs(maxStagingFinalizeNanos),
+                formatMs(gpuTransferNanos / divisor), formatMs(maxGpuTransferNanos),
+                formatMs(uploadOtherNanos / divisor), formatMs(maxUploadOtherNanos),
                 formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos)
         );
         snapshotNanos = 0L;
         geometryComputeNanos = 0L;
         vertexWriteNanos = 0L;
-        uploadNanos = 0L;
+        stagingFinalizeNanos = 0L;
+        gpuTransferNanos = 0L;
+        uploadOtherNanos = 0L;
         submissionNanos = 0L;
         maxSnapshotNanos = 0L;
         maxGeometryComputeNanos = 0L;
         maxVertexWriteNanos = 0L;
-        maxUploadNanos = 0L;
+        maxStagingFinalizeNanos = 0L;
+        maxGpuTransferNanos = 0L;
+        maxUploadOtherNanos = 0L;
         maxSubmissionNanos = 0L;
         profileFrames = 0;
     }
