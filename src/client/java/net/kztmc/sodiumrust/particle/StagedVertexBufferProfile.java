@@ -6,6 +6,15 @@ public final class StagedVertexBufferProfile {
     private static long transferStarted;
     private static long finalizeNanos;
     private static long transferNanos;
+    private static long poolAcquireStarted;
+    private static long poolAcquireNanos;
+    private static long writeToBufferStarted;
+    private static long writeToBufferNanos;
+    private static long copyToBufferStarted;
+    private static long copyToBufferNanos;
+    private static int writeToBufferCalls;
+    private static int copyToBufferCalls;
+    private static boolean transferActive;
     private static long acquireCount;
     private static long reusedCount;
     private static long requestedBytes;
@@ -20,12 +29,28 @@ public final class StagedVertexBufferProfile {
             finalizeStarted = 0L;
         }
     }
-    public static void beginTransfer() { transferStarted = System.nanoTime(); }
+    public static void beginTransfer() {
+        transferStarted = System.nanoTime();
+        transferActive = true;
+    }
     public static void endTransfer() {
+        transferActive = false;
         if (transferStarted != 0L) {
             transferNanos += System.nanoTime() - transferStarted;
             transferStarted = 0L;
         }
+    }
+    public static void beginPoolAcquire() { if (transferActive) poolAcquireStarted = System.nanoTime(); }
+    public static void endPoolAcquire() {
+        if (poolAcquireStarted != 0L) { poolAcquireNanos += System.nanoTime() - poolAcquireStarted; poolAcquireStarted = 0L; }
+    }
+    public static void beginWriteToBuffer() { if (transferActive) writeToBufferStarted = System.nanoTime(); }
+    public static void endWriteToBuffer() {
+        if (writeToBufferStarted != 0L) { writeToBufferNanos += System.nanoTime() - writeToBufferStarted; writeToBufferCalls++; writeToBufferStarted = 0L; }
+    }
+    public static void beginCopyToBuffer() { if (transferActive) copyToBufferStarted = System.nanoTime(); }
+    public static void endCopyToBuffer() {
+        if (copyToBufferStarted != 0L) { copyToBufferNanos += System.nanoTime() - copyToBufferStarted; copyToBufferCalls++; copyToBufferStarted = 0L; }
     }
     public static void recordAcquireRequest(int minSize) {
         acquireCount++;
@@ -35,6 +60,11 @@ public final class StagedVertexBufferProfile {
     public static void recordAcquiredBuffer(long size) { acquiredBytes += Math.max(0L, size); }
     public static long consumeFinalizeNanos() { long v=finalizeNanos; finalizeNanos=0L; return v; }
     public static long consumeTransferNanos() { long v=transferNanos; transferNanos=0L; return v; }
+    public static long consumePoolAcquireNanos() { long v=poolAcquireNanos; poolAcquireNanos=0L; return v; }
+    public static long consumeWriteToBufferNanos() { long v=writeToBufferNanos; writeToBufferNanos=0L; return v; }
+    public static long consumeCopyToBufferNanos() { long v=copyToBufferNanos; copyToBufferNanos=0L; return v; }
+    public static int consumeWriteToBufferCalls() { int v=writeToBufferCalls; writeToBufferCalls=0; return v; }
+    public static int consumeCopyToBufferCalls() { int v=copyToBufferCalls; copyToBufferCalls=0; return v; }
     public static long consumeAcquireCount() { long v=acquireCount; acquireCount=0L; return v; }
     public static long consumeReusedCount() { long v=reusedCount; reusedCount=0L; return v; }
     public static long consumeRequestedBytes() { long v=requestedBytes; requestedBytes=0L; return v; }
