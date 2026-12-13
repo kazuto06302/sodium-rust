@@ -192,3 +192,13 @@ Both particle sets use the same deterministic positions in front of the camera. 
 ```
 
 Because both renderers run in the same scene, this is a concurrent comparison and the total particle load is twice the requested count. Compare the per-renderer CPU profile phases; do not treat the GPU transfer timing as directly equivalent to Java's execute phase.
+
+### Transfer timing breakdown
+
+The Rust render profile additionally reports:
+- `uploadDrawsToBuffersAvg`: total CPU time inside Minecraft's `StagedVertexBuffer.uploadDrawsToBuffers`.
+- `poolAcquireAvg`: time spent acquiring/reusing GPU buffers during the complete staged upload.
+- `writeToBufferAvg` / `copyToBufferAvg`: time spent inside Renderpearl command-encoder buffer write/copy calls, with call counts.
+- `transferOtherAvg`: the part of `uploadDrawsToBuffersAvg` not accounted for by the measured write/copy calls.
+
+These are CPU wall-clock timings, not GPU execution timestamps. Pool acquisition is measured over the full `StagedVertexBuffer.upload()` call and can occur outside `uploadDrawsToBuffers`, so it is reported separately and must not be subtracted from that method's time. The new instrumentation is diagnostic only; it does not change buffer allocation or transfer behavior.
