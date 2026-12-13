@@ -120,6 +120,7 @@ public final class RustParticleRenderer {
         float[] lifetimes = SNAPSHOT.lifetimes();
         float[] sizes = SNAPSHOT.sizes();
         float[] colors = SNAPSHOT.colors();
+        float[] rotations = SNAPSHOT.rotations();
 
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
@@ -137,12 +138,15 @@ public final class RustParticleRenderer {
             float blue = colors[colorOffset + 2];
             float alpha = colors[colorOffset + 3] * fade;
 
-            float rx = RIGHT.x * halfSize;
-            float ry = RIGHT.y * halfSize;
-            float rz = RIGHT.z * halfSize;
-            float ux = UP.x * halfSize;
-            float uy = UP.y * halfSize;
-            float uz = UP.z * halfSize;
+            float rotation = rotations[i];
+            float cos = Mth.cos(rotation);
+            float sin = Mth.sin(rotation);
+            float rx = (RIGHT.x * cos + UP.x * sin) * halfSize;
+            float ry = (RIGHT.y * cos + UP.y * sin) * halfSize;
+            float rz = (RIGHT.z * cos + UP.z * sin) * halfSize;
+            float ux = (UP.x * cos - RIGHT.x * sin) * halfSize;
+            float uy = (UP.y * cos - RIGHT.y * sin) * halfSize;
+            float uz = (UP.z * cos - RIGHT.z * sin) * halfSize;
 
             vertices.addVertex(POSITION_MATRIX,
                     centerX - rx - ux, centerY - ry - uy, centerZ - rz - uz)
