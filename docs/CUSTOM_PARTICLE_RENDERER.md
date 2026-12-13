@@ -77,6 +77,13 @@ Measure separately:
 - Renderer submission CPU time.
 - GPU/frame time and FPS in a controlled scene.
 
+The custom renderer now logs a 120-rendered-frame CPU profile while active:
+- `snapshotAvg/max`: native render-snapshot capture, including JNI transfer.
+- `vertexBuildUploadAvg/max`: camera-relative vertex generation and staged-buffer upload.
+- `submitAvg/max`: CPU time spent configuring and submitting the RenderPass draw.
+
+These values are CPU-side timings only. They do not measure GPU execution time and must not be presented as GPU time or FPS improvements. GPU/frame-time comparison still requires a controlled in-game capture with the same scene, particle count, resolution, shader settings, and camera.
+
 Only make the custom renderer the default after visual parity, compatibility, and end-to-end performance are demonstrated. Keep a fallback to the ParticleEngine path.
 
 ## Important correctness constraints
