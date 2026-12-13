@@ -88,6 +88,14 @@ public final class RustParticleClientRuntime {
                                                 ))
                                         )
                                 )
+                                .then(literal("provider")
+                                        .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
+                                                .executes(context -> startProviderTest(
+                                                        context.getSource().getClient(),
+                                                        IntegerArgumentType.getInteger(context, "particles")
+                                                ))
+                                        )
+                                )
                         )
                 )
         );
@@ -207,6 +215,32 @@ public final class RustParticleClientRuntime {
                         + " particles with spawn-time sprites, sizes, colors, and rotations; use /sodiumrust benchmark stop to stop."
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
+        return 1;
+    }
+
+    private static int startProviderTest(Minecraft client, int count) {
+        if (!SodiumRustClient.isRuntimeReady() || client.level == null || client.player == null) {
+            return 0;
+        }
+        if (client.level != activeLevel || buffer == null) {
+            resetForLevel(client.level);
+        }
+        stopBenchmark();
+
+        double yaw = Math.toRadians(client.player.getYRot());
+        double originX = client.player.getX() - Math.sin(yaw) * 2.0;
+        double originY = client.player.getY() + 1.0;
+        double originZ = client.player.getZ() + Math.cos(yaw) * 2.0;
+        for (int i = 0; i < count; i++) {
+            double angle = Math.PI * 2.0 * i / count;
+            double speed = 1.0 + (i % 4) * 0.35;
+            client.level.addParticle(RustParticles.RENDERED_TYPE,
+                    originX, originY, originZ,
+                    Math.cos(angle) * speed, 2.0 + (i % 5) * 0.25, Math.sin(angle) * speed);
+        }
+        client.player.sendOverlayMessage(Component.literal(
+                "Queued " + count + " Fabric particle-provider requests for the Rust renderer."
+        ));
         return 1;
     }
 
@@ -459,6 +493,7 @@ public final class RustParticleClientRuntime {
     }
 
     private static void stopBenchmark() {
+        queuedParticleCount = 0;
         clearBenchmarkParticles();
         resetRustBuffer();
         benchmarkMode = BenchmarkMode.IDLE;
