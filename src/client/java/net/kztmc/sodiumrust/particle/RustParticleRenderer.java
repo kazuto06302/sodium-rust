@@ -332,8 +332,12 @@ public final class RustParticleRenderer {
         }
 
         double divisor = profileFrames;
+        long poolAcquires = StagedVertexBufferProfile.consumeAcquireCount();
+        long poolReuses = StagedVertexBufferProfile.consumeReusedCount();
+        long poolRequestedBytes = StagedVertexBufferProfile.consumeRequestedBytes();
+        long poolAcquiredBytes = StagedVertexBufferProfile.consumeAcquiredBytes();
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), gpuTransferAvg={} ms (max={} ms), uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), gpuTransferAvg={} ms (max={} ms), uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
                 formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
@@ -341,7 +345,11 @@ public final class RustParticleRenderer {
                 formatMs(stagingFinalizeNanos / divisor), formatMs(maxStagingFinalizeNanos),
                 formatMs(gpuTransferNanos / divisor), formatMs(maxGpuTransferNanos),
                 formatMs(uploadOtherNanos / divisor), formatMs(maxUploadOtherNanos),
-                formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos)
+                formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos),
+                poolAcquires, poolReuses,
+                poolAcquires == 0L ? 0.0 : (poolReuses * 100.0 / poolAcquires),
+                poolAcquires == 0L ? 0.0 : (poolRequestedBytes / divisor / 1024.0),
+                poolAcquires == 0L ? 0.0 : (poolAcquiredBytes / divisor / 1024.0)
         );
         snapshotNanos = 0L;
         geometryComputeNanos = 0L;
