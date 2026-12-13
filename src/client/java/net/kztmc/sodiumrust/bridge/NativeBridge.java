@@ -111,6 +111,12 @@ public final class NativeBridge {
 
     public static native int nativeSetParticleSpriteIndices(long handle, int[] spriteIndices);
 
+    public static native int nativeSetParticleSizes(long handle, float[] sizes);
+
+    public static native int nativeSetParticleColors(long handle, float[] rgbaColors);
+
+    public static native int nativeSetParticleRotations(long handle, float[] rotations);
+
     /** Downloads stable particle IDs in the same order as the particle data arrays. */
     public static native int nativeDownloadParticleIds(long handle, long[] idsOut);
 
