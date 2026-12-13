@@ -77,6 +77,8 @@ fn is_initialized() -> bool {
 }
 
 struct ParticleBuffer {
+    /// Position at the beginning of the current simulation tick, aligned with positions.
+    previous_positions: Vec<f32>,
     positions: Vec<f32>,
     velocities: Vec<f32>,
     ages: Vec<f32>,
@@ -92,7 +94,8 @@ impl ParticleBuffer {
 
     /// Capacity is measured in particles, not float elements.
     fn capacity(&self) -> usize {
-        (self.positions.capacity() / 3)
+        (self.previous_positions.capacity() / 3)
+            .min(self.positions.capacity() / 3)
             .min(self.velocities.capacity() / 3)
             .min(self.ages.capacity())
             .min(self.lifetimes.capacity())
@@ -107,6 +110,9 @@ impl ParticleBuffer {
         }
 
         let vector_required = required.checked_mul(3).ok_or(())?;
+        self.previous_positions
+            .try_reserve(vector_required.saturating_sub(self.previous_positions.len()))
+            .map_err(|_| ())?;
         self.positions
             .try_reserve(vector_required.saturating_sub(self.positions.len()))
             .map_err(|_| ())?;
@@ -127,6 +133,8 @@ impl ParticleBuffer {
     fn replace_data(&mut self, replacement: ParticleBuffer) -> Result<(), ()> {
         self.ensure_capacity(replacement.len())?;
 
+        self.previous_positions.clear();
+        self.previous_positions.extend_from_slice(&replacement.positions);
         self.positions.clear();
         self.positions.extend_from_slice(&replacement.positions);
         self.velocities.clear();
@@ -143,6 +151,7 @@ impl ParticleBuffer {
     /// Updates live particles, then compacts expired entries in-place.
     /// All four arrays retain their allocation so later spawns can reuse it.
     fn update(&mut self, delta_time: f32, gravity: f32) -> usize {
+        self.previous_positions.copy_from_slice(&self.positions);
         update_particles(
             &mut self.positions,
             &mut self.velocities,
@@ -167,6 +176,7 @@ impl ParticleBuffer {
         let new_len = self.len().checked_add(count).ok_or(())?;
         self.ensure_capacity(new_len)?;
         let new_ids = allocate_particle_ids(count)?;
+        self.previous_positions.extend_from_slice(positions);
         self.positions.extend_from_slice(positions);
         self.velocities.extend_from_slice(velocities);
         self.ages.extend(std::iter::repeat_n(0.0, count));
@@ -182,6 +192,7 @@ impl ParticleBuffer {
                 continue;
             }
             if write != read {
+                self.previous_positions.copy_within(read * 3..read * 3 + 3, write * 3);
                 self.positions.copy_within(read * 3..read * 3 + 3, write * 3);
                 self.velocities.copy_within(read * 3..read * 3 + 3, write * 3);
                 self.ages[write] = self.ages[read];
@@ -190,6 +201,7 @@ impl ParticleBuffer {
             }
             write += 1;
         }
+        self.previous_positions.truncate(write * 3);
         self.positions.truncate(write * 3);
         self.velocities.truncate(write * 3);
         self.ages.truncate(write);
@@ -198,11 +210,13 @@ impl ParticleBuffer {
     }
 
     fn is_valid(&self) -> bool {
-        self.positions.len() == self.len().saturating_mul(3)
+        self.previous_positions.len() == self.len().saturating_mul(3)
+            && self.positions.len() == self.len().saturating_mul(3)
             && self.velocities.len() == self.len().saturating_mul(3)
             && self.lifetimes.len() == self.len()
             && self.ids.len() == self.len()
             && self.ids.iter().all(|id| *id > 0)
+            && self.previous_positions.iter().all(|v| v.is_finite())
             && self.positions.iter().all(|v| v.is_finite())
             && self.velocities.iter().all(|v| v.is_finite())
             && self.ages.iter().all(|v| v.is_finite())
@@ -561,6 +575,10 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
 
     let buffer = lock_unpoisoned(&shared);
 
+    let previous_positions_len = match env.get_array_length(&previous_positions_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
     let positions_len = match env.get_array_length(&positions_out) {
         Ok(value) => value as usize,
         Err(_) => return STATUS_JNI_ERROR,
@@ -583,7 +601,8 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         return STATUS_INVALID_ARGUMENT;
     }
 
-    if write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
+    if write_float_array(&mut env, &previous_positions_out, &buffer.previous_positions).is_err()
+        || write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
         || write_float_array(&mut env, &velocities_out, &buffer.velocities).is_err()
         || write_float_array(&mut env, &ages_out, &buffer.ages).is_err()
     {
@@ -656,6 +675,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     mut env: JNIEnv<'local>,
     _class: JClass<'local>,
     handle: jlong,
+    previous_positions_out: JFloatArray<'local>,
     positions_out: JFloatArray<'local>,
     ages_out: JFloatArray<'local>,
     lifetimes_out: JFloatArray<'local>,
@@ -683,7 +703,8 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         Err(_) => return STATUS_JNI_ERROR,
     };
 
-    if positions_len < buffer.positions.len()
+    if previous_positions_len < buffer.previous_positions.len()
+        || positions_len < buffer.positions.len()
         || ages_len < buffer.ages.len()
         || lifetimes_len < buffer.lifetimes.len()
     {
@@ -800,6 +821,7 @@ fn read_particle_arrays<'local>(
     let ids = allocate_particle_ids(ages.len()).map_err(|_| STATUS_ALLOCATION_FAILED)?;
     let buffer = ParticleBuffer {
         ids,
+        previous_positions: positions.clone(),
         positions,
         velocities,
         ages,
@@ -964,7 +986,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeBench
 
     let start = Instant::now();
     let active = {
-        let ParticleBuffer { positions, velocities, ages, lifetimes, ids: _ } = &mut buffer;
+        let ParticleBuffer { positions, velocities, ages, lifetimes, .. } = &mut buffer;
         match mode {
             0 => update_particles_sequential(positions, velocities, ages, lifetimes, delta_time, gravity),
             1 => update_particles_parallel(positions, velocities, ages, lifetimes, delta_time, gravity),
@@ -1161,6 +1183,8 @@ mod tests {
     fn particle_buffer_spawn_batch_appends_aligned_particles() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(1).expect("test IDs"),
+            previous_positions: vec![1.0, 2.0, 3.0],
+            previous_positions: vec![1.0, 2.0, 3.0],
             positions: vec![1.0, 2.0, 3.0],
             velocities: vec![4.0, 5.0, 6.0],
             ages: vec![0.5],
@@ -1182,7 +1206,7 @@ mod tests {
     fn particle_buffer_spawn_rejects_invalid_batch_without_mutation() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(0).expect("test IDs"),
-            positions: vec![], velocities: vec![], ages: vec![], lifetimes: vec![],
+            previous_positions: vec![], positions: vec![], velocities: vec![], ages: vec![], lifetimes: vec![],
         };
         assert!(buffer.spawn_batch(&[1.0, 2.0], &[0.0, 0.0, 0.0], &[1.0]).is_err());
         assert!(buffer.spawn_batch(&[1.0, 2.0, 3.0], &[0.0, 0.0, 0.0], &[0.0]).is_err());
@@ -1193,6 +1217,7 @@ mod tests {
     fn particle_buffer_update_compacts_expired_particles_and_reuses_capacity() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(3).expect("test IDs"),
+            previous_positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
             positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0],
             velocities: vec![0.0; 9],
             ages: vec![0.0, 0.9, 0.0],
@@ -1218,6 +1243,7 @@ mod tests {
         let mut state = RuntimeState::new();
         let buffer = ParticleBuffer {
             ids: allocate_particle_ids(0).expect("test IDs"),
+            previous_positions: vec![],
             positions: vec![],
             velocities: vec![],
             ages: vec![],
@@ -1250,6 +1276,7 @@ mod tests {
     fn replacing_particle_data_retains_reserved_capacity() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(10).expect("test IDs"),
+            previous_positions: vec![0.0; 30],
             positions: vec![0.0; 30],
             velocities: vec![1.0; 30],
             ages: vec![0.0; 10],
@@ -1260,6 +1287,7 @@ mod tests {
 
         let replacement = ParticleBuffer {
             ids: allocate_particle_ids(1).expect("test IDs"),
+            previous_positions: vec![2.0, 3.0, 4.0],
             positions: vec![2.0, 3.0, 4.0],
             velocities: vec![5.0, 6.0, 7.0],
             ages: vec![0.5],
@@ -1277,6 +1305,7 @@ mod tests {
     fn native_buffer_registry_round_trip() {
         let buffer = ParticleBuffer {
             ids: allocate_particle_ids(1).expect("test IDs"),
+            previous_positions: vec![0.0, 0.0, 0.0],
             positions: vec![0.0, 0.0, 0.0],
             velocities: vec![1.0, 2.0, 3.0],
             ages: vec![0.0],
