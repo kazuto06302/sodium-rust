@@ -39,6 +39,9 @@ public final class RustParticleClientRuntime {
     private static long maxRustSyncNanos;
     private static long maxJavaTickNanos;
     private static int samples;
+    private static float[] queuedPositions = new float[0];
+    private static float[] queuedVelocities = new float[0];
+    private static int queuedParticleCount;
 
     private enum BenchmarkMode { IDLE, JAVA, RUST, RENDER_TEST, RENDERED }
 
@@ -135,6 +138,8 @@ public final class RustParticleClientRuntime {
         }
         if (level == null) return;
 
+        flushQueuedParticles(level);
+
         if ((benchmarkMode == BenchmarkMode.RENDER_TEST || benchmarkMode == BenchmarkMode.RENDERED) && buffer != null) {
             try {
                 int activeCount = buffer.update(DELTA_TIME, GRAVITY);
@@ -203,6 +208,68 @@ public final class RustParticleClientRuntime {
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
         return 1;
+    }
+
+    /**
+     * Queues one particle requested through the registered Fabric particle type.
+     * Particles are flushed to Rust as one batch at the end of the client tick.
+     */
+    public static boolean enqueueRenderedParticle(ClientLevel level,
+            double x, double y, double z, double velocityX, double velocityY, double velocityZ) {
+        Minecraft client = Minecraft.getInstance();
+        if (!client.isSameThread() || !SodiumRustClient.isRuntimeReady()
+                || level == null || client.level != level
+                || (benchmarkMode != BenchmarkMode.IDLE && benchmarkMode != BenchmarkMode.RENDERED)) {
+            return false;
+        }
+        if (level != activeLevel || buffer == null) {
+            resetForLevel(level);
+        }
+        ensureQueuedCapacity(queuedParticleCount + 1);
+        int offset = queuedParticleCount * 3;
+        queuedPositions[offset] = (float) x;
+        queuedPositions[offset + 1] = (float) y;
+        queuedPositions[offset + 2] = (float) z;
+        queuedVelocities[offset] = (float) velocityX;
+        queuedVelocities[offset + 1] = (float) velocityY;
+        queuedVelocities[offset + 2] = (float) velocityZ;
+        queuedParticleCount++;
+        return true;
+    }
+
+    private static void ensureQueuedCapacity(int required) {
+        if (required <= queuedPositions.length / 3) return;
+        int capacity = Math.max(required, Math.max(16, queuedPositions.length / 3 * 2));
+        queuedPositions = java.util.Arrays.copyOf(queuedPositions, capacity * 3);
+        queuedVelocities = java.util.Arrays.copyOf(queuedVelocities, capacity * 3);
+    }
+
+    private static void flushQueuedParticles(ClientLevel level) {
+        int count = queuedParticleCount;
+        if (count == 0) return;
+        queuedParticleCount = 0;
+        if (level != activeLevel || buffer == null
+                || (benchmarkMode != BenchmarkMode.IDLE && benchmarkMode != BenchmarkMode.RENDERED)) {
+            return;
+        }
+
+        float[] positions = java.util.Arrays.copyOf(queuedPositions, count * 3);
+        float[] velocities = java.util.Arrays.copyOf(queuedVelocities, count * 3);
+        float[] lifetimes = new float[count];
+        float[] sizes = new float[count];
+        float[] colors = new float[count * 4];
+        float[] rotations = new float[count];
+        int[] sprites = new int[count];
+        java.util.Arrays.fill(lifetimes, 2.5f);
+        java.util.Arrays.fill(sizes, 0.12f);
+        java.util.Arrays.fill(colors, 1.0f);
+        java.util.Arrays.fill(sprites, ParticleSprite.GLITTER.index());
+        try {
+            buffer.spawnBatch(positions, velocities, lifetimes, sizes, colors, rotations, sprites);
+            benchmarkMode = BenchmarkMode.RENDERED;
+        } catch (RuntimeException error) {
+            SodiumRustClient.LOGGER.error("Failed to flush queued Rust particle spawns.", error);
+        }
     }
 
     /**
@@ -441,6 +508,7 @@ public final class RustParticleClientRuntime {
     }
 
     private static void releaseWorldResources() {
+        queuedParticleCount = 0;
         clearBenchmarkParticles();
         if (buffer != null) {
             try { buffer.close(); }
