@@ -45,4 +45,48 @@ public abstract class StagedVertexBufferMixin {
     private void sodiumRust$endTransfer(CallbackInfo ci) {
         StagedVertexBufferProfile.endTransfer();
     }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(
+            method = "uploadDrawsToBuffers",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/device/GpuDevice;createCommandEncoder()Lcom/mojang/renderpearl/api/commands/CommandEncoder;")
+    )
+    private CommandEncoder sodiumRust$timeEncoderCreate(GpuDevice device) {
+        StagedVertexBufferProfile.beginEncoderCreate();
+        CommandEncoder encoder = device.createCommandEncoder();
+        StagedVertexBufferProfile.endEncoderCreate();
+        return encoder;
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(
+            method = "uploadDrawsToBuffers",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;map(ZZ)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice$MappedView;")
+    )
+    private GpuBufferSlice.MappedView sodiumRust$timeStagingMap(GpuBufferSlice slice, boolean read, boolean write) {
+        StagedVertexBufferProfile.beginMap();
+        GpuBufferSlice.MappedView view = slice.map(read, write);
+        StagedVertexBufferProfile.endMap();
+        return view;
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(
+            method = "uploadDrawsToBuffers",
+            at = @At(value = "INVOKE", target = "Ljava/nio/ByteBuffer;put(Ljava/nio/ByteBuffer;)Ljava/nio/ByteBuffer;")
+    )
+    private ByteBuffer sodiumRust$timeVertexStagingCopy(ByteBuffer destination, ByteBuffer source) {
+        int bytes = source.remaining();
+        StagedVertexBufferProfile.beginVertexStagingCopy();
+        ByteBuffer result = destination.put(source);
+        StagedVertexBufferProfile.endVertexStagingCopy(bytes);
+        return result;
+    }
+
+    @org.spongepowered.asm.mixin.injection.Redirect(
+            method = "uploadDrawsToBuffers",
+            at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/MeshData$SortState;writeSortedIndexBuffer(Ljava/nio/ByteBuffer;Lcom/mojang/blaze3d/vertex/VertexSorting;)V")
+    )
+    private void sodiumRust$timeSortedIndexWrite(MeshData.SortState state, ByteBuffer buffer, VertexSorting sorting) {
+        StagedVertexBufferProfile.beginSortIndex();
+        state.writeSortedIndexBuffer(buffer, sorting);
+        StagedVertexBufferProfile.endSortIndex();
+    }
 }
