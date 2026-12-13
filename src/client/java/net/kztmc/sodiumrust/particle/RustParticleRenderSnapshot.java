@@ -10,6 +10,7 @@ import net.kztmc.sodiumrust.compute.ParticleBuffer;
  * All methods are intended to run on the client/render thread.
  */
 public final class RustParticleRenderSnapshot {
+    private float[] previousPositions = new float[0];
     private float[] positions = new float[0];
     private float[] ages = new float[0];
     private float[] lifetimes = new float[0];
@@ -27,12 +28,17 @@ public final class RustParticleRenderSnapshot {
 
         int requiredCount = buffer.particleCount();
         ensureCapacity(requiredCount);
-        buffer.downloadRenderSnapshot(positions, ages, lifetimes);
+        buffer.downloadRenderSnapshot(previousPositions, positions, ages, lifetimes);
         count = requiredCount;
         return count;
     }
 
-    /** XYZ-packed positions; only the first {@code count() * 3} values are active. */
+    /** XYZ-packed previous-tick positions for interpolation. */
+    public float[] previousPositions() {
+        return previousPositions;
+    }
+
+    /** XYZ-packed current positions; only the first {@code count() * 3} values are active. */
     public float[] positions() {
         return positions;
     }
@@ -56,6 +62,9 @@ public final class RustParticleRenderSnapshot {
             throw new IllegalArgumentException("Invalid particle count: " + requiredCount);
         }
         int requiredPositions = requiredCount * 3;
+        if (previousPositions.length < requiredPositions) {
+            previousPositions = new float[growCapacity(previousPositions.length, requiredPositions)];
+        }
         if (positions.length < requiredPositions) {
             positions = new float[growCapacity(positions.length, requiredPositions)];
         }
