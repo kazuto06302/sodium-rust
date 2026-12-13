@@ -37,9 +37,9 @@ public final class RustParticleRenderer {
     private static final Identifier[] SPRITE_IDS = {
             Identifier.withDefaultNamespace("glitter_0"),
             Identifier.withDefaultNamespace("flame"),
-            Identifier.withDefaultNamespace("smoke"),
+            Identifier.withDefaultNamespace("big_smoke_0"),
             Identifier.withDefaultNamespace("heart"),
-            Identifier.withDefaultNamespace("crit"),
+            Identifier.withDefaultNamespace("critical_hit"),
             Identifier.withDefaultNamespace("bubble")
     };
     private static final TextureAtlasSprite[] SPRITES = new TextureAtlasSprite[SPRITE_IDS.length];
