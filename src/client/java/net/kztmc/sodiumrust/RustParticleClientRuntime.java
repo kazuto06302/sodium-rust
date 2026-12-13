@@ -43,7 +43,7 @@ public final class RustParticleClientRuntime {
     private static float[] queuedVelocities = new float[0];
     private static int queuedParticleCount;
 
-    private enum BenchmarkMode { IDLE, JAVA, RUST, RENDER_TEST, RENDERED }
+    private enum BenchmarkMode { IDLE, JAVA, JAVA_RENDER, RUST, RENDER_TEST, RENDERED }
 
     private RustParticleClientRuntime() {}
 
@@ -64,6 +64,8 @@ public final class RustParticleClientRuntime {
                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA, DEFAULT_BATCH_SIZE)))
                                 .then(literal("rust").executes(context ->
                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST, DEFAULT_BATCH_SIZE)))
+                                .then(literal("render").executes(context ->
+                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER, DEFAULT_BATCH_SIZE)))
                                 .then(literal("stop").executes(context -> {
                                     stopBenchmark();
                                     context.getSource().sendFeedback(Component.literal("Sodium-Rust benchmark stopped."));
@@ -76,6 +78,9 @@ public final class RustParticleClientRuntime {
                                                                 IntegerArgumentType.getInteger(context, "particles"))))
                                                 .then(literal("rust").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST,
+                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                                .then(literal("render").executes(context ->
+                                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER,
                                                                 IntegerArgumentType.getInteger(context, "particles"))))
                                         )
                                 )
@@ -125,10 +130,15 @@ public final class RustParticleClientRuntime {
             client.player.sendOverlayMessage(Component.literal(
                     "Started Rust particle benchmark: " + count + " particles. Check the game log after each 20-tick sample."
             ));
-        } else {
-            spawnJavaBatch(client, client.player, count);
+        } else if (mode == BenchmarkMode.JAVA_RENDER) {
+            spawnJavaBatch(client, client.player, count, true);
             client.player.sendOverlayMessage(Component.literal(
-                    "Started Java/ParticleEngine baseline: " + count + " particles. Check the game log after each 20-tick sample."
+                    "Started static Java render baseline: " + count + " particles. They remain in view until /sodiumrust benchmark stop."
+            ));
+        } else {
+            spawnJavaBatch(client, client.player, count, false);
+            client.player.sendOverlayMessage(Component.literal(
+                    "Started Java/ParticleEngine simulation baseline: " + count + " particles. Check the game log after each 20-tick sample."
             ));
         }
         return 1;
@@ -410,8 +420,8 @@ public final class RustParticleClientRuntime {
                 ids.length, ids[0], ids[ids.length - 1]);
     }
 
-    private static void spawnJavaBatch(Minecraft client, Player player, int batchSize) {
-        float[][] data = createBatchData(player, batchSize);
+    private static void spawnJavaBatch(Minecraft client, Player player, int batchSize, boolean renderOnly) {
+        float[][] data = renderOnly ? createStaticRenderBatchData(player, batchSize) : createBatchData(player, batchSize);
         float[] positions = data[0];
         float[] velocities = data[1];
         SimpleParticleType type = RustParticles.JAVA_BENCHMARK_TYPE;
@@ -428,6 +438,30 @@ public final class RustParticleClientRuntime {
         }
         SodiumRustClient.LOGGER.info("Started Java particle benchmark batch: requested={}, created={}.",
                 batchSize, javaBenchmarkParticles.size());
+    }
+
+    private static float[][] createStaticRenderBatchData(Player player, int batchSize) {
+        double yaw = Math.toRadians(player.getYRot());
+        double forwardX = -Math.sin(yaw);
+        double forwardZ = Math.cos(yaw);
+        double rightX = Math.cos(yaw);
+        double rightZ = Math.sin(yaw);
+        float[] positions = new float[batchSize * 3];
+        float[] velocities = new float[batchSize * 3];
+        float[] lifetimes = new float[batchSize];
+        for (int i = 0; i < batchSize; i++) {
+            double radius = Math.sqrt((i + 0.5) / batchSize);
+            double angle = i * 2.399963229728653;
+            double horizontal = Math.cos(angle) * radius * 1.25;
+            double vertical = Math.sin(angle) * radius * 0.85;
+            double depth = 3.0 + Math.sin(angle * 0.37) * 0.20;
+            int offset = i * 3;
+            positions[offset] = (float) (player.getX() + forwardX * depth + rightX * horizontal);
+            positions[offset + 1] = (float) (player.getY() + 1.0 + vertical);
+            positions[offset + 2] = (float) (player.getZ() + forwardZ * depth + rightZ * horizontal);
+            lifetimes[i] = 60.0f;
+        }
+        return new float[][] { positions, velocities, lifetimes };
     }
 
     private static float[][] createBatchData(Player player, int batchSize) {
@@ -532,7 +566,12 @@ public final class RustParticleClientRuntime {
     }
 
     public static boolean isJavaRendererBenchmarkActive() {
-        return benchmarkMode == BenchmarkMode.RUST && buffer != null;
+        return (benchmarkMode == BenchmarkMode.RUST || benchmarkMode == BenchmarkMode.JAVA_RENDER)
+                && buffer != null;
+    }
+
+    public static boolean isStaticJavaRenderBenchmarkActive() {
+        return benchmarkMode == BenchmarkMode.JAVA_RENDER;
     }
 
     private static void resetMetrics() {
