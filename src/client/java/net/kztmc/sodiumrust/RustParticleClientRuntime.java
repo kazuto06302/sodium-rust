@@ -181,14 +181,8 @@ public final class RustParticleClientRuntime {
         resetMetrics();
 
         float[][] data = createBatchData(client.player, count);
-        buffer.spawnBatch(data[0], data[1], data[2]);
         ParticleSprite[] palette = ParticleSprite.values();
         int[] spriteIndices = new int[count];
-        for (int i = 0; i < count; i++) {
-            spriteIndices[i] = palette[i % palette.length].index();
-        }
-        buffer.setSpriteIndices(spriteIndices);
-
         float[] sizes = new float[count];
         float[] colors = new float[Math.multiplyExact(count, 4)];
         float[] rotations = new float[count];
@@ -201,19 +195,18 @@ public final class RustParticleClientRuntime {
                 {1.0f, 0.45f, 0.8f, 1.0f}
         };
         for (int i = 0; i < count; i++) {
+            spriteIndices[i] = palette[i % palette.length].index();
             sizes[i] = 0.06f + (i % 5) * 0.035f;
             rotations[i] = (float) (i % 16) * ((float) Math.PI / 8.0f);
             float[] color = paletteColors[i % paletteColors.length];
             System.arraycopy(color, 0, colors, i * 4, 4);
         }
-        buffer.setSizes(sizes);
-        buffer.setColors(colors);
-        buffer.setRotations(rotations);
+        buffer.spawnBatch(data[0], data[1], data[2], sizes, colors, rotations, spriteIndices);
 
         benchmarkMode = BenchmarkMode.RENDER_TEST;
         client.player.sendOverlayMessage(Component.literal(
                 "Started experimental Rust renderer test: " + count
-                        + " particles with varied sprites, sizes, colors, and rotations; use /sodiumrust benchmark stop to stop."
+                        + " particles with spawn-time sprites, sizes, colors, and rotations; use /sodiumrust benchmark stop to stop."
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
         return 1;
