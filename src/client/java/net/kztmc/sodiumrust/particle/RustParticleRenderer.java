@@ -43,6 +43,10 @@ public final class RustParticleRenderer {
             Identifier.withDefaultNamespace("bubble")
     };
     private static final TextureAtlasSprite[] SPRITES = new TextureAtlasSprite[SPRITE_IDS.length];
+    private static final float[] SPRITE_U0 = new float[SPRITE_IDS.length];
+    private static final float[] SPRITE_U1 = new float[SPRITE_IDS.length];
+    private static final float[] SPRITE_V0 = new float[SPRITE_IDS.length];
+    private static final float[] SPRITE_V1 = new float[SPRITE_IDS.length];
 
     private static StagedVertexBuffer stagedBuffer;
 
@@ -129,7 +133,12 @@ public final class RustParticleRenderer {
         var particleAtlas = Minecraft.getInstance().getAtlasManager()
                 .getAtlasOrThrow(Identifier.withDefaultNamespace("particles"));
         for (int i = 0; i < SPRITE_IDS.length; i++) {
-            SPRITES[i] = particleAtlas.getSprite(SPRITE_IDS[i]);
+            TextureAtlasSprite sprite = particleAtlas.getSprite(SPRITE_IDS[i]);
+            SPRITES[i] = sprite;
+            SPRITE_U0[i] = sprite.getU0();
+            SPRITE_U1[i] = sprite.getU1();
+            SPRITE_V0[i] = sprite.getV0();
+            SPRITE_V1[i] = sprite.getV1();
         }
 
         VertexConsumer vertices = stagedBuffer.getVertexBuilder(draw);
@@ -153,11 +162,10 @@ public final class RustParticleRenderer {
             if (spriteIndex < 0 || spriteIndex >= SPRITES.length) {
                 spriteIndex = 0;
             }
-            TextureAtlasSprite sprite = SPRITES[spriteIndex];
-            float u0 = sprite.getU0();
-            float u1 = sprite.getU1();
-            float v0 = sprite.getV0();
-            float v1 = sprite.getV1();
+            float u0 = SPRITE_U0[spriteIndex];
+            float u1 = SPRITE_U1[spriteIndex];
+            float v0 = SPRITE_V0[spriteIndex];
+            float v1 = SPRITE_V1[spriteIndex];
 
             float halfSize = Math.max(0.001f, sizes[i]);
             float lifetime = Math.max(lifetimes[i], 0.0001f);
