@@ -273,7 +273,7 @@ public final class RustParticleRenderer {
         profileFrames = 0;
     }
 
-    private static String formatMs(long nanos) {
+    private static String formatMs(double nanos) {
         return String.format(java.util.Locale.ROOT, "%.4f", nanos / 1_000_000.0);
     }
 
