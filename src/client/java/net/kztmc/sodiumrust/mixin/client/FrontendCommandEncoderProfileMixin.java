@@ -1,6 +1,7 @@
 package net.kztmc.sodiumrust.mixin.client;
 
 import net.kztmc.sodiumrust.particle.StagedVertexBufferProfile;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -12,7 +13,7 @@ import java.nio.ByteBuffer;
 public abstract class FrontendCommandEncoderProfileMixin {
     @Inject(method = "writeToBuffer", at = @At("HEAD"))
     private void sodiumRust$beginWriteToBuffer(
-            Object destination, ByteBuffer data, CallbackInfo ci) {
+            GpuBufferSlice destination, ByteBuffer data, CallbackInfo ci) {
         StagedVertexBufferProfile.beginWriteToBuffer();
     }
 
@@ -24,7 +25,7 @@ public abstract class FrontendCommandEncoderProfileMixin {
 
     @Inject(method = "copyToBuffer", at = @At("HEAD"))
     private void sodiumRust$beginCopyToBuffer(
-            Object source, Object target, CallbackInfo ci) {
+            GpuBufferSlice source, GpuBufferSlice target, CallbackInfo ci) {
         StagedVertexBufferProfile.beginCopyToBuffer();
     }
 
