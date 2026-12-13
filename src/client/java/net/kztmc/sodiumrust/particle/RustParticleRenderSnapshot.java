@@ -16,6 +16,7 @@ public final class RustParticleRenderSnapshot {
     private float[] lifetimes = new float[0];
     private float[] sizes = new float[0];
     private float[] colors = new float[0];
+    private float[] rotations = new float[0];
     private int count;
 
     /**
@@ -30,7 +31,7 @@ public final class RustParticleRenderSnapshot {
 
         int requiredCount = buffer.particleCount();
         ensureCapacity(requiredCount);
-        buffer.downloadRenderSnapshot(previousPositions, positions, ages, lifetimes, sizes, colors);
+        buffer.downloadRenderSnapshot(previousPositions, positions, ages, lifetimes, sizes, colors, rotations);
         count = requiredCount;
         return count;
     }
@@ -65,6 +66,11 @@ public final class RustParticleRenderSnapshot {
         return colors;
     }
 
+    /** Per-particle quad rotation in radians. */
+    public float[] rotations() {
+        return rotations;
+    }
+
     public int count() {
         return count;
     }
@@ -89,6 +95,9 @@ public final class RustParticleRenderSnapshot {
         }
         if (sizes.length < requiredCount) {
             sizes = new float[growCapacity(sizes.length, requiredCount)];
+        }
+        if (rotations.length < requiredCount) {
+            rotations = new float[growCapacity(rotations.length, requiredCount)];
         }
         if (ages.length < requiredCount) {
             ages = new float[growCapacity(ages.length, requiredCount)];
