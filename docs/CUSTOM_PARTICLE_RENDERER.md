@@ -86,3 +86,8 @@ Only make the custom renderer the default after visual parity, compatibility, an
 - Rebuild or invalidate GPU resources on device/resource reload and close them on client shutdown.
 - Do not access GPU resources from the Rust simulation thread; the current simulation and render integration remain client-thread coordinated until explicit thread ownership is designed.
 - Iris compatibility must be verified in-game. Standard RenderPipeline usage is a strategy, not a guarantee.
+
+
+## Position interpolation
+
+The native particle buffer now retains both previous-tick and current positions. Before each simulation update, Rust copies current positions into the previous-position array; newly spawned particles initialize both arrays to their spawn position, and expiration compaction keeps the arrays aligned. The render snapshot transfers both arrays through JNI, and the renderer interpolates each XYZ component using Fabric's `LevelExtractionContext.deltaTracker().getGameTimeDeltaPartialTick(false)`. This keeps the simulation tick-based while smoothing rendered motion between ticks.
