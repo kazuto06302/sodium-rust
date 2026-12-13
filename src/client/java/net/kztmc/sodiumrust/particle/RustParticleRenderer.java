@@ -15,6 +15,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderConte
 import net.kztmc.sodiumrust.RustParticleClientRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.util.Mth;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -48,6 +49,7 @@ public final class RustParticleRenderer {
 
     private static StagedVertexBuffer.Draw pendingDraw;
     private static int extractedCount;
+    private static float partialTick;
 
     private RustParticleRenderer() {}
 
@@ -70,6 +72,7 @@ public final class RustParticleRenderer {
             return;
         }
 
+        partialTick = context.deltaTracker().getGameTimeDeltaPartialTick(false);
         extractedCount = RustParticleClientRuntime.captureRenderSnapshot(SNAPSHOT);
     }
 
@@ -111,15 +114,16 @@ public final class RustParticleRenderer {
         float v1 = sprite.getV1();
 
         VertexConsumer vertices = stagedBuffer.getVertexBuilder(draw);
+        float[] previousPositions = SNAPSHOT.previousPositions();
         float[] positions = SNAPSHOT.positions();
         float[] ages = SNAPSHOT.ages();
         float[] lifetimes = SNAPSHOT.lifetimes();
 
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
-            float centerX = (float) (positions[offset] - cameraPos.x);
-            float centerY = (float) (positions[offset + 1] - cameraPos.y);
-            float centerZ = (float) (positions[offset + 2] - cameraPos.z);
+            float centerX = (float) (Mth.lerp(partialTick, previousPositions[offset], positions[offset]) - cameraPos.x);
+            float centerY = (float) (Mth.lerp(partialTick, previousPositions[offset + 1], positions[offset + 1]) - cameraPos.y);
+            float centerZ = (float) (Mth.lerp(partialTick, previousPositions[offset + 2], positions[offset + 2]) - cameraPos.z);
 
             float halfSize = 0.12f;
             float lifetime = Math.max(lifetimes[i], 0.0001f);
