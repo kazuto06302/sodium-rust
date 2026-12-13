@@ -1390,6 +1390,7 @@ mod tests {
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
             rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
+            sprite_indices: vec![DEFAULT_PARTICLE_SPRITE_INDEX; 1],
             lifetimes: vec![10.0],
         };
 
@@ -1428,6 +1429,7 @@ mod tests {
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
             rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
+            sprite_indices: vec![DEFAULT_PARTICLE_SPRITE_INDEX; 1],
             lifetimes: vec![20.0],
         };
         buffer.replace_data(replacement).expect("replacement should succeed");
