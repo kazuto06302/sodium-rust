@@ -73,13 +73,15 @@ If the standard pipeline does not expose a stable extension point for Iris, keep
 Measure separately:
 - Rust simulation CPU time.
 - Native snapshot transfer time.
-- Java vertex packing/upload time.
+- Java vertex packing time.
+- Staged GPU-buffer upload time.
 - Renderer submission CPU time.
 - GPU/frame time and FPS in a controlled scene.
 
-The custom renderer now logs a 120-rendered-frame CPU profile while active:
+The custom renderer logs a 30-rendered-frame CPU profile while active:
 - `snapshotAvg/max`: native render-snapshot capture, including JNI transfer.
-- `vertexBuildUploadAvg/max`: camera-relative vertex generation and staged-buffer upload.
+- `vertexBuildAvg/max`: camera-relative quad generation and Java-side vertex packing.
+- `uploadAvg/max`: time spent in `StagedVertexBuffer.upload()`.
 - `submitAvg/max`: CPU time spent configuring and submitting the RenderPass draw.
 
 These values are CPU-side timings only. They do not measure GPU execution time and must not be presented as GPU time or FPS improvements. GPU/frame-time comparison still requires a controlled in-game capture with the same scene, particle count, resolution, shader settings, and camera.
