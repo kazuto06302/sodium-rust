@@ -1358,6 +1358,7 @@ mod tests {
 
         buffer.spawn_batch(&[3.0, 0.0, 0.0], &[0.0; 3], &[5.0]).unwrap();
         assert_eq!(buffer.len(), 3);
+        assert_eq!(buffer.sprite_indices, vec![0, 2, DEFAULT_PARTICLE_SPRITE_INDEX]);
         assert_eq!(buffer.capacity(), capacity);
     }
 
@@ -1452,6 +1453,7 @@ mod tests {
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
             rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
+            sprite_indices: vec![DEFAULT_PARTICLE_SPRITE_INDEX; 1],
             lifetimes: vec![10.0],
         };
 
