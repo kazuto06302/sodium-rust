@@ -62,14 +62,19 @@ public final class RustParticleRenderer {
     private static StagedVertexBuffer.Draw pendingDraw;
     private static int extractedCount;
     private static float partialTick;
+    private static float[] preparedQuadPositions = new float[0];
+    private static float[] preparedAlphas = new float[0];
+    private static int[] preparedSpriteIndices = new int[0];
 
     private static final int PROFILE_INTERVAL_FRAMES = 30;
     private static long snapshotNanos;
-    private static long vertexBuildNanos;
+    private static long geometryComputeNanos;
+    private static long vertexWriteNanos;
     private static long uploadNanos;
     private static long submissionNanos;
     private static long maxSnapshotNanos;
-    private static long maxVertexBuildNanos;
+    private static long maxGeometryComputeNanos;
+    private static long maxVertexWriteNanos;
     private static long maxUploadNanos;
     private static long maxSubmissionNanos;
     private static int profileFrames;
@@ -151,7 +156,9 @@ public final class RustParticleRenderer {
         float[] rotations = SNAPSHOT.rotations();
         int[] spriteIndices = SNAPSHOT.spriteIndices();
 
-        long vertexBuildStarted = System.nanoTime();
+        ensurePreparedCapacity(extractedCount);
+
+        long geometryStarted = System.nanoTime();
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
             float centerX = (float) (Mth.lerp(partialTick, previousPositions[offset], positions[offset]) - cameraPos.x);
@@ -162,20 +169,14 @@ public final class RustParticleRenderer {
             if (spriteIndex < 0 || spriteIndex >= SPRITES.length) {
                 spriteIndex = 0;
             }
-            float u0 = SPRITE_U0[spriteIndex];
-            float u1 = SPRITE_U1[spriteIndex];
-            float v0 = SPRITE_V0[spriteIndex];
-            float v1 = SPRITE_V1[spriteIndex];
+            preparedSpriteIndices[i] = spriteIndex;
 
             float halfSize = Math.max(0.001f, sizes[i]);
             float lifetime = Math.max(lifetimes[i], 0.0001f);
             float remaining = Math.max(0.0f, 1.0f - ages[i] / lifetime);
             float fade = Math.min(1.0f, remaining * 4.0f);
             int colorOffset = i * 4;
-            float red = colors[colorOffset];
-            float green = colors[colorOffset + 1];
-            float blue = colors[colorOffset + 2];
-            float alpha = colors[colorOffset + 3] * fade;
+            preparedAlphas[i] = colors[colorOffset + 3] * fade;
 
             float rotation = rotations[i];
             float cos = Mth.cos(rotation);
@@ -187,21 +188,50 @@ public final class RustParticleRenderer {
             float uy = (UP.y * cos - RIGHT.y * sin) * halfSize;
             float uz = (UP.z * cos - RIGHT.z * sin) * halfSize;
 
+            int vertexOffset = i * 12;
+            preparedQuadPositions[vertexOffset] = centerX - rx - ux;
+            preparedQuadPositions[vertexOffset + 1] = centerY - ry - uy;
+            preparedQuadPositions[vertexOffset + 2] = centerZ - rz - uz;
+            preparedQuadPositions[vertexOffset + 3] = centerX + rx - ux;
+            preparedQuadPositions[vertexOffset + 4] = centerY + ry - uy;
+            preparedQuadPositions[vertexOffset + 5] = centerZ + rz - uz;
+            preparedQuadPositions[vertexOffset + 6] = centerX + rx + ux;
+            preparedQuadPositions[vertexOffset + 7] = centerY + ry + uy;
+            preparedQuadPositions[vertexOffset + 8] = centerZ + rz + uz;
+            preparedQuadPositions[vertexOffset + 9] = centerX - rx + ux;
+            preparedQuadPositions[vertexOffset + 10] = centerY - ry + uy;
+            preparedQuadPositions[vertexOffset + 11] = centerZ - rz + uz;
+        }
+        recordGeometryComputeTime(System.nanoTime() - geometryStarted);
+
+        long vertexWriteStarted = System.nanoTime();
+        for (int i = 0; i < extractedCount; i++) {
+            int vertexOffset = i * 12;
+            int colorOffset = i * 4;
+            int spriteIndex = preparedSpriteIndices[i];
+            float u0 = SPRITE_U0[spriteIndex];
+            float u1 = SPRITE_U1[spriteIndex];
+            float v0 = SPRITE_V0[spriteIndex];
+            float v1 = SPRITE_V1[spriteIndex];
+            float red = colors[colorOffset];
+            float green = colors[colorOffset + 1];
+            float blue = colors[colorOffset + 2];
+            float alpha = preparedAlphas[i];
+
             vertices.addVertex(POSITION_MATRIX,
-                    centerX - rx - ux, centerY - ry - uy, centerZ - rz - uz)
+                    preparedQuadPositions[vertexOffset], preparedQuadPositions[vertexOffset + 1], preparedQuadPositions[vertexOffset + 2])
                     .setUv(u0, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
-                    centerX + rx - ux, centerY + ry - uy, centerZ + rz - uz)
+                    preparedQuadPositions[vertexOffset + 3], preparedQuadPositions[vertexOffset + 4], preparedQuadPositions[vertexOffset + 5])
                     .setUv(u1, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
-                    centerX + rx + ux, centerY + ry + uy, centerZ + rz + uz)
+                    preparedQuadPositions[vertexOffset + 6], preparedQuadPositions[vertexOffset + 7], preparedQuadPositions[vertexOffset + 8])
                     .setUv(u1, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
-                    centerX - rx + ux, centerY - ry + uy, centerZ - rz + uz)
+                    preparedQuadPositions[vertexOffset + 9], preparedQuadPositions[vertexOffset + 10], preparedQuadPositions[vertexOffset + 11])
                     .setUv(u0, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
         }
-
-        recordVertexBuildTime(System.nanoTime() - vertexBuildStarted);
+        recordVertexWriteTime(System.nanoTime() - vertexWriteStarted);
 
         long uploadStarted = System.nanoTime();
         stagedBuffer.upload();
@@ -257,9 +287,24 @@ public final class RustParticleRenderer {
         maxSnapshotNanos = Math.max(maxSnapshotNanos, elapsedNanos);
     }
 
-    private static void recordVertexBuildTime(long elapsedNanos) {
-        vertexBuildNanos += elapsedNanos;
-        maxVertexBuildNanos = Math.max(maxVertexBuildNanos, elapsedNanos);
+    private static void recordGeometryComputeTime(long elapsedNanos) {
+        geometryComputeNanos += elapsedNanos;
+        maxGeometryComputeNanos = Math.max(maxGeometryComputeNanos, elapsedNanos);
+    }
+
+    private static void recordVertexWriteTime(long elapsedNanos) {
+        vertexWriteNanos += elapsedNanos;
+        maxVertexWriteNanos = Math.max(maxVertexWriteNanos, elapsedNanos);
+    }
+
+    private static void ensurePreparedCapacity(int particleCount) {
+        if (preparedAlphas.length >= particleCount) {
+            return;
+        }
+        int capacity = Math.max(particleCount, Math.max(256, preparedAlphas.length * 2));
+        preparedAlphas = new float[capacity];
+        preparedSpriteIndices = new int[capacity];
+        preparedQuadPositions = new float[capacity * 12];
     }
 
     private static void recordUploadTime(long elapsedNanos) {
@@ -277,19 +322,22 @@ public final class RustParticleRenderer {
 
         double divisor = profileFrames;
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), vertexBuildAvg={} ms (max={} ms), uploadAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), uploadAvg={} ms (max={} ms), submitAvg={} ms (max={} ms)",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
-                formatMs(vertexBuildNanos / divisor), formatMs(maxVertexBuildNanos),
+                formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
+                formatMs(vertexWriteNanos / divisor), formatMs(maxVertexWriteNanos),
                 formatMs(uploadNanos / divisor), formatMs(maxUploadNanos),
                 formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos)
         );
         snapshotNanos = 0L;
-        vertexBuildNanos = 0L;
+        geometryComputeNanos = 0L;
+        vertexWriteNanos = 0L;
         uploadNanos = 0L;
         submissionNanos = 0L;
         maxSnapshotNanos = 0L;
-        maxVertexBuildNanos = 0L;
+        maxGeometryComputeNanos = 0L;
+        maxVertexWriteNanos = 0L;
         maxUploadNanos = 0L;
         maxSubmissionNanos = 0L;
         profileFrames = 0;
