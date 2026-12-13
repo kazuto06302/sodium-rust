@@ -361,7 +361,7 @@ public final class RustParticleRenderer {
         long poolRequestedBytes = StagedVertexBufferProfile.consumeRequestedBytes();
         long poolAcquiredBytes = StagedVertexBufferProfile.consumeAcquiredBytes();
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), gpuTransferAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), transferOtherAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), uploadDrawsToBuffersAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), transferOtherAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
                 formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
@@ -371,7 +371,7 @@ public final class RustParticleRenderer {
                 formatMs(poolAcquireNanos / divisor), formatMs(maxPoolAcquireNanos),
                 formatMs(commandWriteNanos / divisor), formatMs(maxCommandWriteNanos), commandWriteCalls,
                 formatMs(commandCopyNanos / divisor), formatMs(maxCommandCopyNanos), commandCopyCalls,
-                formatMs(Math.max(0L, gpuTransferNanos - poolAcquireNanos - commandWriteNanos - commandCopyNanos) / divisor),
+                formatMs(Math.max(0L, gpuTransferNanos - commandWriteNanos - commandCopyNanos) / divisor),
                 formatMs(uploadOtherNanos / divisor), formatMs(maxUploadOtherNanos),
                 formatMs(submissionNanos / divisor), formatMs(maxSubmissionNanos),
                 poolAcquires, poolReuses,
