@@ -118,6 +118,7 @@ public final class RustParticleRenderer {
         float[] positions = SNAPSHOT.positions();
         float[] ages = SNAPSHOT.ages();
         float[] lifetimes = SNAPSHOT.lifetimes();
+        float[] sizes = SNAPSHOT.sizes();
 
         for (int i = 0; i < extractedCount; i++) {
             int offset = i * 3;
@@ -125,7 +126,7 @@ public final class RustParticleRenderer {
             float centerY = (float) (Mth.lerp(partialTick, previousPositions[offset + 1], positions[offset + 1]) - cameraPos.y);
             float centerZ = (float) (Mth.lerp(partialTick, previousPositions[offset + 2], positions[offset + 2]) - cameraPos.z);
 
-            float halfSize = 0.12f;
+            float halfSize = Math.max(0.001f, sizes[i]);
             float lifetime = Math.max(lifetimes[i], 0.0001f);
             float remaining = Math.max(0.0f, 1.0f - ages[i] / lifetime);
             float fade = Math.min(1.0f, remaining * 4.0f);
