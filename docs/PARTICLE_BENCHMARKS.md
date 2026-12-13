@@ -151,3 +151,22 @@ Collected on 2026-12-12 after switching the active manager path to the single-ca
 - Therefore, this session does **not** demonstrate a Java-sync speedup from combining the JNI snapshot call. The single-call path still simplifies the transfer boundary and reduces native lock acquisitions, but the observed end-to-end sync time is dominated by additional work or normal run-to-run variation; more controlled repeated measurements are needed before drawing a performance conclusion.
 - The Rust compute average is slightly higher than the earlier HashSet-free mean of 0.0764 ms, but remains negligible relative to Java sync.
 - FPS/frame-time data was not supplied, so rendering performance remains unmeasured.
+
+## Static Java renderer baseline — Minecraft 26.3
+
+Use the dedicated render-only baseline to compare the Java ParticleEngine path without particle motion or expiry removing particles from the camera view:
+
+```text
+/sodiumrust benchmark stop
+/sodiumrust benchmark count 10000 render
+```
+
+This creates Java `SingleQuadParticle` instances distributed in a compact plane in front of the player. Their tick method is intentionally a no-op, so their positions and lifetime remain stable until the benchmark is stopped. The normal Java ParticleEngine extraction, grouping, vertex building and execution path remains active and is measured by the Java render profiler.
+
+Collect several consecutive `Java ParticleEngine render profile` lines after warm-up. Stop with:
+
+```text
+/sodiumrust benchmark stop
+```
+
+For the Rust custom-renderer comparison, run `/sodiumrust renderer provider 10000` under the same camera, resolution and shader settings. These profiles are CPU-side measurements; GPU/frame-time measurements should still be considered separately.
