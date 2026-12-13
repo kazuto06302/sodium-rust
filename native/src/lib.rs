@@ -888,6 +888,7 @@ fn read_particle_arrays<'local>(
         ages,
         sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; lifetimes.len()],
         colors: vec![1.0; lifetimes.len().saturating_mul(4)],
+        rotations: vec![DEFAULT_PARTICLE_ROTATION; lifetimes.len()],
         lifetimes,
     };
 
