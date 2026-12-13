@@ -170,3 +170,25 @@ Collect several consecutive `Java ParticleEngine render profile` lines after war
 ```
 
 For the Rust custom-renderer comparison, run `/sodiumrust renderer provider 10000` under the same camera, resolution and shader settings. These profiles are CPU-side measurements; GPU/frame-time measurements should still be considered separately.
+
+## One-command Java/Rust render comparison
+
+Run both renderers in parallel with a fixed, non-moving particle layout:
+
+```text
+/sodiumrust benchmark compare
+```
+
+The default runs 10,000 Java ParticleEngine particles and 10,000 Rust-rendered particles (20,000 total). To choose the count per renderer:
+
+```text
+/sodiumrust benchmark count 10000 compare
+```
+
+Both particle sets use the same deterministic positions in front of the camera. Java particles do not tick or expire during the test; Rust particles use zero velocity and zero gravity. The Java and Rust renderer profiles are emitted independently every 30 frames. Stop both with:
+
+```text
+/sodiumrust benchmark stop
+```
+
+Because both renderers run in the same scene, this is a concurrent comparison and the total particle load is twice the requested count. Compare the per-renderer CPU profile phases; do not treat the GPU transfer timing as directly equivalent to Java's execute phase.
