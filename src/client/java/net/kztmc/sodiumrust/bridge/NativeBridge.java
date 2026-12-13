@@ -94,7 +94,7 @@ public final class NativeBridge {
     );
 
     /**
-     * Downloads only render-relevant state: packed xyz positions and ages.
+     * Downloads render-relevant state: previous/current packed xyz positions, ages and lifetimes.
      * Output arrays may be larger than the active count; only active prefixes are written.
      */
     public static native int nativeDownloadParticleRenderSnapshot(
