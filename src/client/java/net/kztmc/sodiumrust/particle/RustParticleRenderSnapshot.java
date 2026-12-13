@@ -17,6 +17,7 @@ public final class RustParticleRenderSnapshot {
     private float[] sizes = new float[0];
     private float[] colors = new float[0];
     private float[] rotations = new float[0];
+    private int[] spriteIndices = new int[0];
     private int count;
 
     /**
@@ -31,7 +32,7 @@ public final class RustParticleRenderSnapshot {
 
         int requiredCount = buffer.particleCount();
         ensureCapacity(requiredCount);
-        buffer.downloadRenderSnapshot(previousPositions, positions, ages, lifetimes, sizes, colors, rotations);
+        buffer.downloadRenderSnapshot(previousPositions, positions, ages, lifetimes, sizes, colors, rotations, spriteIndices);
         count = requiredCount;
         return count;
     }
@@ -71,6 +72,11 @@ public final class RustParticleRenderSnapshot {
         return rotations;
     }
 
+    /** Per-particle index into the renderer's sprite palette. */
+    public int[] spriteIndices() {
+        return spriteIndices;
+    }
+
     public int count() {
         return count;
     }
@@ -98,6 +104,9 @@ public final class RustParticleRenderSnapshot {
         }
         if (rotations.length < requiredCount) {
             rotations = new float[growCapacity(rotations.length, requiredCount)];
+        }
+        if (spriteIndices.length < requiredCount) {
+            spriteIndices = new int[growCapacity(spriteIndices.length, requiredCount)];
         }
         if (ages.length < requiredCount) {
             ages = new float[growCapacity(ages.length, requiredCount)];
