@@ -1273,7 +1273,7 @@ mod tests {
     fn particle_buffer_spawn_rejects_invalid_batch_without_mutation() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(0).expect("test IDs"),
-            previous_positions: vec![], positions: vec![], velocities: vec![], ages: vec![], sizes: vec![], lifetimes: vec![],
+            previous_positions: vec![], positions: vec![], velocities: vec![], ages: vec![], sizes: vec![], colors: vec![], rotations: vec![], lifetimes: vec![],
         };
         assert!(buffer.spawn_batch(&[1.0, 2.0], &[0.0, 0.0, 0.0], &[1.0]).is_err());
         assert!(buffer.spawn_batch(&[1.0, 2.0, 3.0], &[0.0, 0.0, 0.0], &[0.0]).is_err());
@@ -1290,7 +1290,7 @@ mod tests {
             ages: vec![0.0, 0.9, 0.0],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 3],
             colors: vec![1.0; (3).saturating_mul(4)],
-            rotations: vec![DEFAULT_PARTICLE_ROTATION; 3],
+            rotations: vec![0.1, 0.2, 0.3],
             lifetimes: vec![10.0, 1.0, 10.0],
         };
         buffer.ensure_capacity(16).unwrap();
@@ -1302,6 +1302,7 @@ mod tests {
         assert_eq!(buffer.previous_positions, vec![0.0, 0.0, 0.0, 2.0, 0.0, 0.0]);
         assert_eq!(buffer.lifetimes, vec![10.0, 10.0]);
         assert_eq!(buffer.ids, expected_survivors);
+        assert_eq!(buffer.rotations, vec![0.1, 0.3]);
         assert_eq!(buffer.capacity(), capacity);
 
         buffer.spawn_batch(&[3.0, 0.0, 0.0], &[0.0; 3], &[5.0]).unwrap();
