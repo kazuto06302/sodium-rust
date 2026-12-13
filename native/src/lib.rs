@@ -15,6 +15,7 @@ const PROTOCOL_VERSION: jint = 1;
 const PARALLEL_THRESHOLD: usize = 1_000_000;
 const DEFAULT_PARTICLE_HALF_SIZE: f32 = 0.12;
 const DEFAULT_PARTICLE_COLOR: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const DEFAULT_PARTICLE_ROTATION: f32 = 0.0;
 
 // Status codes shared with Java.
 const STATUS_SUCCESS: jint = 0;
@@ -89,6 +90,8 @@ struct ParticleBuffer {
     sizes: Vec<f32>,
     /// RGBA vertex color, four floats per particle.
     colors: Vec<f32>,
+    /// Quad rotation in radians, aligned with every particle.
+    rotations: Vec<f32>,
     /// Stable identity aligned with every particle's data; survives compaction.
     ids: Vec<jlong>,
 }
@@ -107,6 +110,7 @@ impl ParticleBuffer {
             .min(self.lifetimes.capacity())
             .min(self.sizes.capacity())
             .min(self.colors.capacity() / 4)
+            .min(self.rotations.capacity())
             .min(self.ids.capacity())
     }
 
@@ -139,6 +143,7 @@ impl ParticleBuffer {
         self.colors
             .try_reserve(required.checked_mul(4).ok_or(())?.saturating_sub(self.colors.len()))
             .map_err(|_| ())?;
+        self.rotations.try_reserve(required.saturating_sub(self.rotations.len())).map_err(|_| ())?;
         self.ids.try_reserve(required.saturating_sub(self.ids.len())).map_err(|_| ())?;
         Ok(())
     }
@@ -161,6 +166,8 @@ impl ParticleBuffer {
         self.sizes.extend_from_slice(&replacement.sizes);
         self.colors.clear();
         self.colors.extend_from_slice(&replacement.colors);
+        self.rotations.clear();
+        self.rotations.extend_from_slice(&replacement.rotations);
         self.ids.clear();
         self.ids.extend_from_slice(&replacement.ids);
         Ok(())
@@ -201,6 +208,7 @@ impl ParticleBuffer {
         self.lifetimes.extend_from_slice(lifetimes);
         self.sizes.extend(std::iter::repeat_n(DEFAULT_PARTICLE_HALF_SIZE, count));
         for _ in 0..count { self.colors.extend_from_slice(&DEFAULT_PARTICLE_COLOR); }
+        self.rotations.extend(std::iter::repeat_n(DEFAULT_PARTICLE_ROTATION, count));
         self.ids.extend(new_ids);
         Ok(())
     }
@@ -219,6 +227,7 @@ impl ParticleBuffer {
                 self.lifetimes[write] = self.lifetimes[read];
                 self.sizes[write] = self.sizes[read];
                 self.colors.copy_within(read * 4..read * 4 + 4, write * 4);
+                self.rotations[write] = self.rotations[read];
                 self.ids[write] = self.ids[read];
             }
             write += 1;
@@ -230,6 +239,7 @@ impl ParticleBuffer {
         self.lifetimes.truncate(write);
         self.sizes.truncate(write);
         self.colors.truncate(write * 4);
+        self.rotations.truncate(write);
         self.ids.truncate(write);
     }
 
@@ -240,6 +250,8 @@ impl ParticleBuffer {
             && self.lifetimes.len() == self.len()
             && self.sizes.len() == self.len()
             && self.colors.len() == self.len().saturating_mul(4)
+            && self.rotations.len() == self.len()
+            && self.rotations.iter().all(|rotation| rotation.is_finite())
             && self.colors.iter().all(|color| color.is_finite() && (0.0..=1.0).contains(color))
             && self.sizes.iter().all(|size| size.is_finite() && *size > 0.0)
             && self.ids.len() == self.len()
@@ -704,6 +716,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     lifetimes_out: JFloatArray<'local>,
     sizes_out: JFloatArray<'local>,
     colors_out: JFloatArray<'local>,
+    rotations_out: JFloatArray<'local>,
 ) -> jint {
     if !is_initialized() {
         return STATUS_NOT_INITIALIZED;
@@ -727,6 +740,10 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         Ok(value) => value as usize,
         Err(_) => return STATUS_JNI_ERROR,
     };
+    let rotations_len = match env.get_array_length(&rotations_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
     let colors_len = match env.get_array_length(&colors_out) {
         Ok(value) => value as usize,
         Err(_) => return STATUS_JNI_ERROR,
@@ -746,6 +763,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         || lifetimes_len < buffer.lifetimes.len()
         || sizes_len < buffer.sizes.len()
         || colors_len < buffer.colors.len()
+        || rotations_len < buffer.rotations.len()
     {
         return STATUS_INVALID_ARGUMENT;
     }
@@ -756,6 +774,7 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         || write_float_array(&mut env, &lifetimes_out, &buffer.lifetimes).is_err()
         || write_float_array(&mut env, &sizes_out, &buffer.sizes).is_err()
         || write_float_array(&mut env, &colors_out, &buffer.colors).is_err()
+        || write_float_array(&mut env, &rotations_out, &buffer.rotations).is_err()
     {
         return STATUS_JNI_ERROR;
     }
@@ -1233,6 +1252,7 @@ mod tests {
             ages: vec![0.5],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
+            rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
             lifetimes: vec![10.0],
         };
         buffer.spawn_batch(
@@ -1269,6 +1289,7 @@ mod tests {
             ages: vec![0.0, 0.9, 0.0],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 3],
             colors: vec![1.0; (3).saturating_mul(4)],
+            rotations: vec![DEFAULT_PARTICLE_ROTATION; 3],
             lifetimes: vec![10.0, 1.0, 10.0],
         };
         buffer.ensure_capacity(16).unwrap();
@@ -1298,6 +1319,7 @@ mod tests {
             ages: vec![],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 0],
             colors: vec![1.0; (0).saturating_mul(4)],
+            rotations: vec![],
             lifetimes: vec![],
         };
         assert!(!state.register(1, buffer));
@@ -1314,6 +1336,7 @@ mod tests {
             ages: vec![0.25],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
+            rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
             lifetimes: vec![10.0],
         };
 
@@ -1336,6 +1359,7 @@ mod tests {
             ages: vec![0.0; 10],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 10],
             colors: vec![1.0; (10).saturating_mul(4)],
+            rotations: vec![DEFAULT_PARTICLE_ROTATION; 10],
             lifetimes: vec![10.0; 10],
         };
         buffer.ensure_capacity(64).expect("capacity growth should succeed");
@@ -1349,6 +1373,7 @@ mod tests {
             ages: vec![0.5],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
+            rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
             lifetimes: vec![20.0],
         };
         buffer.replace_data(replacement).expect("replacement should succeed");
@@ -1369,6 +1394,7 @@ mod tests {
             ages: vec![0.0],
             sizes: vec![DEFAULT_PARTICLE_HALF_SIZE; 1],
             colors: vec![1.0; (1).saturating_mul(4)],
+            rotations: vec![DEFAULT_PARTICLE_ROTATION; 1],
             lifetimes: vec![10.0],
         };
 
