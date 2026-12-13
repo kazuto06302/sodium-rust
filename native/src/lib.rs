@@ -1353,6 +1353,7 @@ mod tests {
         assert_eq!(buffer.lifetimes, vec![10.0, 10.0]);
         assert_eq!(buffer.ids, expected_survivors);
         assert_eq!(buffer.rotations, vec![0.1, 0.3]);
+        assert_eq!(buffer.sprite_indices, vec![0, 2]);
         assert_eq!(buffer.capacity(), capacity);
 
         buffer.spawn_batch(&[3.0, 0.0, 0.0], &[0.0; 3], &[5.0]).unwrap();
