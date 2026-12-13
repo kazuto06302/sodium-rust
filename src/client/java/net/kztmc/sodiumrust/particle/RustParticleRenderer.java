@@ -83,6 +83,8 @@ public final class RustParticleRenderer {
     private static long maxEncoderSubmitNanos;
     private static int commandWriteCalls;
     private static int commandCopyCalls;
+    private static long encoderCreateNanos, mapNanos, vertexStagingCopyNanos, sortIndexNanos, vertexStagingByteCount;
+    private static int encoderCreateCallCount, mapCallCount, vertexStagingCopyCallCount, sortIndexCallCount;
     private static long maxSnapshotNanos;
     private static long maxGeometryComputeNanos;
     private static long maxVertexWriteNanos;
@@ -254,10 +256,21 @@ public final class RustParticleRenderer {
         long poolAcquireElapsed = StagedVertexBufferProfile.consumePoolAcquireNanos();
         long commandWriteElapsed = StagedVertexBufferProfile.consumeWriteToBufferNanos();
         long commandCopyElapsed = StagedVertexBufferProfile.consumeCopyToBufferNanos();
+        long encoderCreateElapsed = StagedVertexBufferProfile.consumeEncoderCreateNanos();
+        long mapElapsed = StagedVertexBufferProfile.consumeMapNanos();
+        long vertexStagingCopyElapsed = StagedVertexBufferProfile.consumeVertexStagingCopyNanos();
+        long sortIndexElapsed = StagedVertexBufferProfile.consumeSortIndexNanos();
+        int encoderCreateCalls = StagedVertexBufferProfile.consumeEncoderCreateCalls();
+        int mapCalls = StagedVertexBufferProfile.consumeMapCalls();
+        int vertexStagingCopyCalls = StagedVertexBufferProfile.consumeVertexStagingCopyCalls();
+        int sortIndexCalls = StagedVertexBufferProfile.consumeSortIndexCalls();
+        long vertexStagingBytes = StagedVertexBufferProfile.consumeVertexStagingBytes();
         int writeCalls = StagedVertexBufferProfile.consumeWriteToBufferCalls();
         int copyCalls = StagedVertexBufferProfile.consumeCopyToBufferCalls();
         recordUploadPhases(uploadElapsed, finalizeElapsed, transferElapsed,
-                poolAcquireElapsed, commandWriteElapsed, commandCopyElapsed, writeCalls, copyCalls);
+                poolAcquireElapsed, commandWriteElapsed, commandCopyElapsed, writeCalls, copyCalls,
+                encoderCreateElapsed, mapElapsed, vertexStagingCopyElapsed, sortIndexElapsed,
+                encoderCreateCalls, mapCalls, vertexStagingCopyCalls, sortIndexCalls, vertexStagingBytes);
 
         pendingDraw = draw;
     }
@@ -331,7 +344,9 @@ public final class RustParticleRenderer {
 
     private static void recordUploadPhases(long totalNanos, long finalizeNanos, long transferNanos,
             long poolAcquireElapsed, long commandWriteElapsed, long commandCopyElapsed,
-            int writeCalls, int copyCalls) {
+            int writeCalls, int copyCalls, long encoderCreateElapsed, long mapElapsed,
+            long vertexStagingCopyElapsed, long sortIndexElapsed, int encoderCreateCalls,
+            int mapCalls, int vertexStagingCopyCalls, int sortIndexCalls, long vertexStagingBytes) {
         long otherNanos = Math.max(0L, totalNanos - finalizeNanos - transferNanos);
         stagingFinalizeNanos += finalizeNanos;
         gpuTransferNanos += transferNanos;
@@ -341,6 +356,15 @@ public final class RustParticleRenderer {
         commandCopyNanos += commandCopyElapsed;
         commandWriteCalls += writeCalls;
         commandCopyCalls += copyCalls;
+        encoderCreateNanos += encoderCreateElapsed;
+        mapNanos += mapElapsed;
+        vertexStagingCopyNanos += vertexStagingCopyElapsed;
+        sortIndexNanos += sortIndexElapsed;
+        encoderCreateCallCount += encoderCreateCalls;
+        mapCallCount += mapCalls;
+        vertexStagingCopyCallCount += vertexStagingCopyCalls;
+        sortIndexCallCount += sortIndexCalls;
+        vertexStagingByteCount += vertexStagingBytes;
         maxStagingFinalizeNanos = Math.max(maxStagingFinalizeNanos, finalizeNanos);
         maxGpuTransferNanos = Math.max(maxGpuTransferNanos, transferNanos);
         maxUploadOtherNanos = Math.max(maxUploadOtherNanos, otherNanos);
@@ -367,7 +391,7 @@ public final class RustParticleRenderer {
         encoderSubmitNanos += frameEncoderSubmitNanos;
         maxEncoderSubmitNanos = Math.max(maxEncoderSubmitNanos, frameEncoderSubmitNanos);
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
-                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), transferTotalAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), frameEncoderSubmitAvg={} ms (max={} ms, calls={}), transferResidualAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
+                "Rust particle render profile: particles={}, frames={}, snapshotAvg={} ms (max={} ms), geometryComputeAvg={} ms (max={} ms), vertexWriteAvg={} ms (max={} ms), stagingFinalizeAvg={} ms (max={} ms), transferTotalAvg={} ms (max={} ms), poolAcquireAvg={} ms (max={} ms), writeToBufferAvg={} ms (max={} ms, calls={}), copyToBufferAvg={} ms (max={} ms, calls={}), frameEncoderSubmitAvg={} ms (max={} ms, calls={}), encoderCreateAvg={} ms (calls={}), stagingMapAvg={} ms (calls={}), vertexStagingCopyAvg={} ms (calls={}, bytes={} KB), sortedIndexWriteAvg={} ms (calls={}), transferResidualAvg={} ms, uploadOtherAvg={} ms (max={} ms), submitAvg={} ms (max={} ms), poolAcquires={}, poolReuses={}, poolReuseRate={}%, poolRequestedAvg={} KB, poolAcquiredAvg={} KB",
                 particleCount, profileFrames,
                 formatMs(snapshotNanos / divisor), formatMs(maxSnapshotNanos),
                 formatMs(geometryComputeNanos / divisor), formatMs(maxGeometryComputeNanos),
@@ -398,6 +422,8 @@ public final class RustParticleRenderer {
         encoderSubmitNanos = 0L;
         commandWriteCalls = 0;
         commandCopyCalls = 0;
+        encoderCreateNanos = mapNanos = vertexStagingCopyNanos = sortIndexNanos = vertexStagingByteCount = 0L;
+        encoderCreateCallCount = mapCallCount = vertexStagingCopyCallCount = sortIndexCallCount = 0;
         submissionNanos = 0L;
         maxSnapshotNanos = 0L;
         maxGeometryComputeNanos = 0L;
