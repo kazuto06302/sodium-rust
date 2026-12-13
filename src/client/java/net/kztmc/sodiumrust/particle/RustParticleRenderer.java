@@ -149,13 +149,13 @@ public final class RustParticleRenderer {
                     .setUv(u0, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX + rx - ux, centerY + ry - uy, centerZ + rz - uz)
-                    .setUv(u1, v1).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
+                    .setUv(u1, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX + rx + ux, centerY + ry + uy, centerZ + rz + uz)
-                    .setUv(u1, v0).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
+                    .setUv(u1, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(POSITION_MATRIX,
                     centerX - rx + ux, centerY - ry + uy, centerZ - rz + uz)
-                    .setUv(u0, v0).setColor(1.0f, 1.0f, 1.0f, alpha).setLight(0x00F000F0);
+                    .setUv(u0, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
         }
 
         stagedBuffer.upload();
