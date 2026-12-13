@@ -1,6 +1,7 @@
 package net.kztmc.sodiumrust.compute;
 
 import net.kztmc.sodiumrust.bridge.NativeBridge;
+import net.kztmc.sodiumrust.particle.ParticleSprite;
 
 /**
  * Java-side owner of an opaque Rust particle-buffer handle.
@@ -241,6 +242,21 @@ public final class ParticleBuffer implements AutoCloseable {
         }
         int status = NativeBridge.nativeSetParticleSpriteIndices(requireOpen(), spriteIndices);
         checkStatus("set particle sprite indices", status);
+    }
+
+    /** Sets every active particle's sprite using the public sprite enum. */
+    public synchronized void setSprites(ParticleSprite[] sprites) {
+        if (sprites == null || sprites.length != particleCount) {
+            throw new IllegalArgumentException("Sprite count must match the active particle count.");
+        }
+        int[] indices = new int[sprites.length];
+        for (int i = 0; i < sprites.length; i++) {
+            if (sprites[i] == null) {
+                throw new IllegalArgumentException("Particle sprite at index " + i + " must not be null.");
+            }
+            indices[i] = sprites[i].index();
+        }
+        setSpriteIndices(indices);
     }
 
     /**
