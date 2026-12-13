@@ -67,7 +67,7 @@ public final class RustParticleRenderer {
 
     private static final int PROFILE_WARMUP_FRAMES = 60;
     private static final int PROFILE_SAMPLE_FRAMES = 120;
-    private static final long[][] PROFILE_SAMPLES = new long[14][PROFILE_SAMPLE_FRAMES];
+    private static final long[][] PROFILE_SAMPLES = new long[15][PROFILE_SAMPLE_FRAMES];
     private static int warmupFrames;
     private static long snapshotNanos;
     private static long geometryComputeNanos;
@@ -417,6 +417,9 @@ public final class RustParticleRenderer {
         PROFILE_SAMPLES[11][index] = sortIndexNanos;
         PROFILE_SAMPLES[12][index] = uploadOtherNanos;
         PROFILE_SAMPLES[13][index] = submissionNanos;
+        // Comparable total: snapshot + geometry + vertex write + complete upload + draw submission.
+        PROFILE_SAMPLES[14][index] = snapshotNanos + geometryComputeNanos + vertexWriteNanos
+                + stagingFinalizeNanos + gpuTransferNanos + uploadOtherNanos + submissionNanos;
 
         samplePoolAcquires += StagedVertexBufferProfile.consumeAcquireCount();
         samplePoolReuses += StagedVertexBufferProfile.consumeReusedCount();
@@ -451,7 +454,8 @@ public final class RustParticleRenderer {
                 + ", vertexStagingCopy=" + formatStats(PROFILE_SAMPLES[10], profileFrames)
                 + ", sortedIndexWrite=" + formatStats(PROFILE_SAMPLES[11], profileFrames)
                 + ", uploadOther=" + formatStats(PROFILE_SAMPLES[12], profileFrames)
-                + ", submit=" + formatStats(PROFILE_SAMPLES[13], profileFrames);
+                + ", submit=" + formatStats(PROFILE_SAMPLES[13], profileFrames)
+                + ", measuredTotal=" + formatStats(PROFILE_SAMPLES[14], profileFrames);
 
         net.kztmc.sodiumrust.SodiumRustClient.LOGGER.info(
                 "Rust particle render profile: particles={}, warmupFrames={}, measuredFrames={}, {} ms; "
