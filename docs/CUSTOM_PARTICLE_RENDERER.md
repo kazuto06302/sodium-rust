@@ -114,3 +114,10 @@ or the overload accepting `ParticleSprite[]`.
 
 The renderer test command now exercises this spawn-time initialization path. The existing
 default-attribute spawn API remains available and unchanged.
+
+
+## Opt-in runtime emission API
+
+`net.kztmc.sodiumrust.particle.RustParticleEmitter` exposes an opt-in client-side batch API for regular effects. It appends particles directly to the Rust simulation buffer and custom renderer; it does not create `Particle` instances or intercept existing vanilla/Fabric particle providers. Call it on the Minecraft client thread with the current `ClientLevel`. The batch supplies packed XYZ positions and velocities, one lifetime and half-size per particle, packed RGBA values, rotations in radians, and either sprite indices or `ParticleSprite[]`.
+
+The runtime advances these particles once per client tick and extracts them through the same renderer path as the renderer test. Existing `ParticleEngine` particle providers and the legacy benchmark route are unchanged. The custom emitter is opt-in and experimental; shader-pack/Iris compatibility and translucent sorting still require in-game validation.
