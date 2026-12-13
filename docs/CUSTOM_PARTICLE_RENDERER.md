@@ -121,3 +121,8 @@ default-attribute spawn API remains available and unchanged.
 `net.kztmc.sodiumrust.particle.RustParticleEmitter` exposes an opt-in client-side batch API for regular effects. It appends particles directly to the Rust simulation buffer and custom renderer; it does not create `Particle` instances or intercept existing vanilla/Fabric particle providers. Call it on the Minecraft client thread with the current `ClientLevel`. The batch supplies packed XYZ positions and velocities, one lifetime and half-size per particle, packed RGBA values, rotations in radians, and either sprite indices or `ParticleSprite[]`.
 
 The runtime advances these particles once per client tick and extracts them through the same renderer path as the renderer test. Existing `ParticleEngine` particle providers and the legacy benchmark route are unchanged. The custom emitter is opt-in and experimental; shader-pack/Iris compatibility and translucent sorting still require in-game validation.
+
+
+## Fabric particle-provider integration
+
+`RustParticles.RENDERED_TYPE` is a registered particle type whose client provider queues spawn requests for the Rust renderer and returns no vanilla `Particle` instance. Other mods or Sodium-Rust code can request it through the normal `ClientLevel.addParticle(...)` path. Requests are accumulated in reusable primitive staging arrays and flushed to Rust as a single batch at the end of the client tick. The initial provider uses a built-in glitter sprite, white color, half-size `0.12`, and lifetime `2.5` seconds. This is a dedicated opt-in particle type; existing vanilla particle types and providers are not intercepted.
