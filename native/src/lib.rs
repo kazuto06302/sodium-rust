@@ -690,6 +690,10 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
     };
     let buffer = lock_unpoisoned(&shared);
 
+    let previous_positions_len = match env.get_array_length(&previous_positions_out) {
+        Ok(value) => value as usize,
+        Err(_) => return STATUS_JNI_ERROR,
+    };
     let positions_len = match env.get_array_length(&positions_out) {
         Ok(value) => value as usize,
         Err(_) => return STATUS_JNI_ERROR,
@@ -711,7 +715,8 @@ pub extern "system" fn Java_net_kztmc_sodiumrust_bridge_NativeBridge_nativeDownl
         return STATUS_INVALID_ARGUMENT;
     }
 
-    if write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
+    if write_float_array(&mut env, &previous_positions_out, &buffer.previous_positions).is_err()
+        || write_float_array(&mut env, &positions_out, &buffer.positions).is_err()
         || write_float_array(&mut env, &ages_out, &buffer.ages).is_err()
         || write_float_array(&mut env, &lifetimes_out, &buffer.lifetimes).is_err()
     {
@@ -1184,7 +1189,6 @@ mod tests {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(1).expect("test IDs"),
             previous_positions: vec![1.0, 2.0, 3.0],
-            previous_positions: vec![1.0, 2.0, 3.0],
             positions: vec![1.0, 2.0, 3.0],
             velocities: vec![4.0, 5.0, 6.0],
             ages: vec![0.5],
@@ -1257,6 +1261,7 @@ mod tests {
     fn particle_buffer_capacity_grows_without_changing_particle_count_or_data() {
         let mut buffer = ParticleBuffer {
             ids: allocate_particle_ids(1).expect("test IDs"),
+            previous_positions: vec![1.0, 2.0, 3.0],
             positions: vec![1.0, 2.0, 3.0],
             velocities: vec![4.0, 5.0, 6.0],
             ages: vec![0.25],
