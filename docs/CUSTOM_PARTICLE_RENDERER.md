@@ -98,3 +98,19 @@ The native particle buffer now retains both previous-tick and current positions.
 ## Per-particle render attributes
 
 The native buffer and reusable Java render snapshot now carry a half-size, RGBA color, and rotation (radians) for each particle. New particles currently default to the existing appearance: half-size `0.12`, opaque white, and `0.0` radians. The renderer applies the rotation to the camera-facing right/up basis before building the quad. These attributes are aligned during spawn, replacement, capacity growth, and expiration compaction. Size, color, rotation, and sprite selection can be changed for the active batch through `ParticleBuffer.setSizes(float[])`, `setColors(float[])`, `setRotations(float[])`, `setSpriteIndices(int[])`, or the enum-based `setSprites(ParticleSprite[])`. Sizes are positive half-sizes in world units; colors are packed RGBA floats (four values per particle, each in [0, 1]); rotations are radians. Each array must exactly match the active particle count (or four times that count for RGBA). The fixed palette is `ParticleSprite.GLITTER`, `FLAME`, `SMOKE`, `HEART`, `CRIT`, and `BUBBLE`, mapped to `glitter_0`, `flame`, `big_smoke_0`, `heart`, `critical_hit`, and `bubble` in the particle atlas. User-defined sprite registration remains future work.
+
+
+## Spawn-time render attributes
+
+The native buffer supports an attribute-aware batch spawn call. A batch can provide
+per-particle half-size, packed RGBA color, rotation in radians, and sprite palette index
+alongside position, velocity, and lifetime. Rust validates the attributes before appending
+the batch, then initializes simulation and render data together in one JNI/native call.
+This avoids spawning default particles and issuing separate attribute setter calls.
+
+Java API:
+`ParticleBuffer.spawnBatch(positions, velocities, lifetimes, sizes, rgbaColors, rotations, spriteIndices)`
+or the overload accepting `ParticleSprite[]`.
+
+The renderer test command now exercises this spawn-time initialization path. The existing
+default-attribute spawn API remains available and unchanged.
