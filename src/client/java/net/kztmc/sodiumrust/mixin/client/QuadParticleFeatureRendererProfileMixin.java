@@ -1,7 +1,7 @@
 package net.kztmc.sodiumrust.mixin.client;
 
 import net.kztmc.sodiumrust.particle.JavaParticleRenderProfile;
-import net.minecraft.client.renderer.RenderPass;
+import com.mojang.renderpearl.api.commands.RenderPass;
 import net.minecraft.client.renderer.feature.FeatureFrameContext;
 import net.minecraft.client.renderer.feature.QuadParticleFeatureRenderer;
 import net.minecraft.client.renderer.oit.OitStage;
