@@ -271,3 +271,15 @@ Each sampled stage reports `calls`, the actual number of method invocations obse
 The concrete Flat/Smooth totals overlap the existing `lightPipelineCalculate` interface-call timing and must not be added to it. The five Smooth branch timings are nested inside `lightPipelineSmoothCalculate` and must not be added to that parent. The branch stages are intended to show workload distribution and identify which path merits deeper inspection, not to provide independent additive costs.
 
 The profiling hooks are opt-in and use `require=0` because Sodium is an optional integration target. Verify nonzero call counts for the expected Flat/Smooth paths in the actual runtime before interpreting zero values as absence of work.
+
+
+### AO face-cache and lighting calculation profiling
+
+The next detail pass separates SmoothLightPipeline face-cache access from the expensive cache-miss initialization:
+
+- `aoFaceCacheLookup`: sampled time spent in `SmoothLightPipeline.getCachedFaceData`, including both cache hits and cache misses.
+- `aoFaceInitLightData`: sampled time spent in `AoFaceData.initLightData`; this is the cache-miss initialization path and is nested inside cache lookup.
+- `aoFaceCacheHit`: actual cache-hit count, derived per completed chunk task as cache lookup calls minus initialization calls. It reports calls only, not a separate timing.
+- `aoCornerBrightness`: sampled time spent in `AoFaceData.calculateCornerBrightness`, the four-corner lightmap normalization/emissive calculation.
+
+The three timed stages use deterministic 1-in-16 sampling and are recorded per completed task. `aoFaceInitLightData` includes Java-side LightDataAccess cache reads and any underlying LevelSlice/block-state/light-property work on a miss. `aoCornerBrightness` is nested inside `aoFaceInitLightData`; do not add it to the parent. `aoFaceCacheLookup` also includes `aoFaceInitLightData`; do not add those values. Cache hit counts are exact invocation-count differences, assuming the two Mixin targets attach successfully. Verify nonzero calls before interpreting the result. All timings are CPU wall-time estimates, not GPU time.
