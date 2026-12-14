@@ -32,6 +32,11 @@ public final class BlockRenderProfiler {
         SHADE_QUAD("shadeQuad"),
         TINT_QUAD("tintQuad"),
         BUFFER_QUAD("bufferQuad"),
+        VERTEX_BUFFER_START("vertexBufferStart"),
+        VERTEX_BUFFER_PUSH("vertexBufferPush"),
+        VERTEX_ENCODER_WRITE("vertexEncoderWrite"),
+        VERTEX_BUFFER_CAPACITY_CHECK("vertexBufferCapacityCheck"),
+        VERTEX_BUFFER_REALLOCATE("vertexBufferReallocate"),
         LIGHT_PIPELINE_CALCULATE("lightPipelineCalculate"),
         LIGHT_PIPELINE_FLAT_CALCULATE("lightPipelineFlatCalculate"),
         LIGHT_PIPELINE_SMOOTH_CALCULATE("lightPipelineSmoothCalculate"),
@@ -205,6 +210,11 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.SHADE_QUAD, timing);
         recordSampledAccumulated(Stage.TINT_QUAD, timing);
         recordSampledAccumulated(Stage.BUFFER_QUAD, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_START, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_PUSH, timing);
+        recordSampledAccumulated(Stage.VERTEX_ENCODER_WRITE, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_CAPACITY_CHECK, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_REALLOCATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_CALCULATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_FLAT_CALCULATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_SMOOTH_CALCULATE, timing);
@@ -342,6 +352,7 @@ public final class BlockRenderProfiler {
         SodiumRustClient.LOGGER.info("Hot-path stages overlap and are inclusive; do not sum them. modelPartEmit includes nested quad processing.");
         SodiumRustClient.LOGGER.info("shadeQuad contains lightPipelineCalculate and lightVertexApply; tintQuad contains colorProviderGet and colorVertexMultiply. These detail stages are sampled estimates.");
         SodiumRustClient.LOGGER.info("AO cache stages are nested: aoCacheGet includes aoCacheCompute; aoFaceInitLightData includes aoCacheGet and aoCornerBrightness. aoInitOther is a residual estimate.");
+        SodiumRustClient.LOGGER.info("Vertex buffer stages are nested: vertexBufferPush includes vertexEncoderWrite; vertexBufferStart and vertexBufferCapacityCheck may include vertexBufferReallocate. All use sampled estimates.");
         SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize minus measured finalization sub-stages.");
         SodiumRustClient.LOGGER.info("================================================");
     }
