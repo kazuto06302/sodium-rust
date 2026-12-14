@@ -15,7 +15,11 @@
     "client.SodiumChunkMeshingProfileMixin",
     "client.SodiumBlockRendererProfileMixin",
     "client.SodiumFluidRendererProfileMixin",
-    "client.SodiumChunkBuildBuffersProfileMixin"
+    "client.SodiumChunkBuildBuffersProfileMixin",
+    "client.SodiumVisibleFaceProfileMixin",
+    "client.SodiumOcclusionResolveProfileMixin",
+    "client.SodiumTranslucentIndexProfileMixin",
+    "client.SodiumChunkBuildOutputProfileMixin"
   ],
   "injectors": {
     "defaultRequire": 1
