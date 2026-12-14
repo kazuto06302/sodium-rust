@@ -107,3 +107,71 @@ Perform a read-only architecture and profiling investigation of Minecraft 26.3 +
 - A benchmark protocol and a minimal baseline command/instrumentation proposal.
 
 No block-rendering implementation should be committed until this investigation identifies a bounded target with measurable potential.
+
+
+## Architecture investigation findings — Minecraft 26.3 / Sodium 0.9.4
+
+Inspected the project dependency declaration and the matching Sodium `26.3/stable` source tree. The project pins Sodium `0.9.4+mc26.3` in Gradle; the source inspection below follows Sodium's `26.3/stable` branch. Re-check exact source compatibility against the resolved 0.9.4 artifact before writing any mixin.
+
+### Runtime flow: chunk section rebuild
+
+1. `RenderSectionManager` owns visible render sections, schedules build work, consumes completed build results, and manages render-region integration.
+2. `ChunkBuilder` runs queued jobs on dedicated worker threads. Each worker owns a reusable `ChunkBuildContext`; its context contains a `ChunkBuildBuffers` and a `BlockRenderCache`.
+3. `ChunkBuilderMeshingTask.execute` initializes per-section output and scratch buffers, initializes a `BlockRenderCache`, and obtains a copied `LevelSlice`.
+4. It scans the 16×16×16 section (Y/Z/X loops), skips air blocks without block entities, resolves each model via the block model set, and calls `BlockRenderer.renderModel`. It separately handles fluid rendering, block-entity collection, and opaque-block visibility data.
+5. `BlockRenderer` delegates model emission to `PlatformModelEmitter`; after quad transforms and face culling, each quad is tinted, shaded with the light pipeline/AO rules, classified by render material/pass, and written into the appropriate facing/pass buffer. Translucent quads may instead be collected for sorting.
+6. The task prepares translucent sorting data, consolidates each render pass into immutable mesh buffers, builds occlusion metadata, and returns `ChunkBuildOutput`.
+7. The render-section manager later consumes completed results and integrates/uploads mesh data through Sodium's render-region path. Mesh building is asynchronous; GPU-facing integration is not simply part of the worker's block loop.
+
+### Data ownership and important invariants
+
+- `LevelSlice` is a copied, bounded snapshot of block states, light arrays, biome data, block entities, and model data. Sodium explicitly documents the slice as safe for off-thread use but not safe for concurrent use by multiple threads. It is reset/reused by worker-owned caches.
+- The chunk meshing worker still uses Minecraft objects and APIs for `BlockState`, `BlockStateModel`, fluid state, block entity renderer lookup, biome tint providers, model emission, and platform hooks.
+- `BlockRenderer` performs model-specific semantics before vertex encoding: model offset, deterministic per-block random seed, face culling, tint, AO/light shading, emissive handling, render-layer/material selection, and translucent collection.
+- `ChunkMeshBufferBuilder` already writes into native memory (`MemorySegment` / `MemoryUtil.nmemRealloc`) and calls Sodium's `ChunkVertexEncoder` directly for each quad. Its current push path receives four populated vertex records and material bits.
+- Sodium's 26.3 compact encoder is already a tight Java lambda that packs each vertex into a 20-byte format using direct native-memory writes. It calculates texture centroids per quad, quantizes XYZ/UV/light, applies AO to color, and packs material/section metadata. A Rust rewrite of this encoder alone is therefore not automatically promising; JNI/FFM boundary cost and data staging may exceed the work being replaced.
+- `ChunkBuildBuffers.createMesh` allocates a final `NativeBuffer` and merges the per-pass/per-facing worker buffers. This consolidation and later upload are separate from the per-quad encoding stage.
+- Fluids use a separate renderer and must not be silently bypassed by a block-model-only prototype.
+- Translucent sorting, chunk mesh appenders, block entities, and platform model hooks are part of the supported behavior and must remain on the existing path unless explicitly covered.
+
+### Candidate assessment
+
+| Candidate | Potential | Risk | Current decision |
+|---|---|---|---|
+| Reimplement full block/model meshing in Rust | Potentially large scope of CPU work | Extreme: model APIs, modded models, culling, tint, AO, lighting, fluids, random seeds, reload and cancellation | Reject as first step |
+| Replace only Sodium compact vertex encoder | Narrow, measurable hot loop; input is primitive quad data | Medium/high: exact packed format, memory ownership, per-quad centroid, AO, material/section bits, native memory interop | Keep as a later prototype candidate, only after baseline profiling |
+| Move section scan and block-state/model lookup to Rust | Broad loop | Extreme: these operations depend on Minecraft Java objects and model registries | Reject |
+| Rust-side post-processing of completed primitive mesh data | Could be isolated if a real expensive transform exists | Medium: large data copy, native buffer ownership, ordering and mesh metadata | No evidence yet |
+| Visibility/occlusion graph | Potentially measurable | High: neighbor topology and Sodium's visibility scheduling are tightly integrated | Do not target initially |
+| Buffer merge/upload | Potentially measurable in some scenes | High: NativeBuffer, render-region lifetime, GPU backend and synchronization | Measure separately; do not replace |
+
+### First profiling target
+
+The best next step is instrumentation, not a Rust implementation.
+
+Add opt-in, low-overhead timing around the worker's `ChunkBuilderMeshingTask.execute` path and its meaningful internal phases, without logging per block or per quad. Prefer thread-local/preallocated sample storage and report aggregates after a sufficiently large sample window.
+
+At minimum separate:
+- LevelSlice snapshot/copy time (measured at the cache initialization boundary, not charged to the meshing task if it occurs earlier).
+- Section block scan + model emission + fluid rendering.
+- Translucent collection/sorting preparation and index generation.
+- Final per-pass/per-facing mesh consolidation.
+- Worker task queue wait and execution wall time.
+- Main-thread result consumption, region buffer integration/upload, and GPU submission where measurable.
+
+Do not double-count nested phases. Keep worker CPU time distinct from main-thread upload/submit time and GPU execution time. Record task count, blocks visited, non-air blocks, model blocks, emitted quads/vertices, fluid blocks, and output bytes as counters where they can be collected without hot-loop logging.
+
+### Baseline protocol proposal
+
+- Use the exact same Minecraft 26.3 + Fabric + Sodium 0.9.4 setup and record the full mod/resource-pack/shader list.
+- Capture a fixed, reproducible world area and camera path. Include a cold chunk-load/rebuild pass and a warm steady-state pass.
+- Repeat a controlled block-update workload separately; do not mix it with initial chunk loading.
+- Fix render distance, simulation distance, graphics settings, resolution, resource packs, shader state, and worker thread settings.
+- Warm up before collecting; gather enough chunk build tasks for median/P95 and report counts as well as averages.
+- Run several independent passes and compare both worker execution and end-to-end time until visible chunks are ready.
+- Report main-thread frame-time impact separately. Do not use FPS alone to infer a meshing optimization.
+- Include a vanilla/Sodium-only baseline, then repeat with Iris/shader packs as compatibility validation after a candidate exists.
+
+### Current conclusion
+
+The strongest technically bounded candidate is the compact quad-to-vertex encoder, but it is already highly optimized and writes directly to native memory. There is no evidence yet that replacing it with Rust will improve end-to-end chunk rebuild time. First add profiling and identify whether model emission/shading, quad encoding, translucent processing, buffer consolidation, or upload is actually dominant. No block-rendering code was changed in this investigation.
