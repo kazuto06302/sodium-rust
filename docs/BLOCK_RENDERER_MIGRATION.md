@@ -201,7 +201,7 @@ Each stage reports sample count, average, median, P95, and maximum. The hot path
 
 ### Detailed worker phase profiling
 
-The second profiling pass adds per-task aggregates inside the two largest phases. Repeated method calls are accumulated on the worker thread and emitted as one sample per successfully completed chunk task, avoiding a sample-array write for every block or mesh pass.
+The second profiling pass adds per-task aggregates inside the two largest phases. Repeated method calls are accumulated on the worker thread and emitted as one sample per normally returned chunk task, avoiding a sample-array write for every block or mesh pass. A cancellation return closes the block-render timer; finalization samples are only emitted for tasks that reached the final meshing phase.
 
 Additional stages:
 
