@@ -18,6 +18,7 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
  */
 public final class BlockRenderProfiler {
     private static final int SAMPLE_CAPACITY = 65_536;
+    private static final int HOT_PATH_SAMPLE_INTERVAL = 16;
     private static volatile boolean enabled;
 
     public enum Stage {
@@ -26,6 +27,11 @@ public final class BlockRenderProfiler {
         MAIN_RESULT("mainResult"),
         BLOCK_RENDER("blockRender"),
         BLOCK_MODEL("blockModel"),
+        MODEL_PART_EMIT("modelPartEmit"),
+        PROCESS_QUAD("processQuad"),
+        SHADE_QUAD("shadeQuad"),
+        TINT_QUAD("tintQuad"),
+        BUFFER_QUAD("bufferQuad"),
         FLUID_RENDER("fluidRender"),
         BLOCK_SCAN_OTHER("blockScanOther"),
         MESH_APPENDERS("meshAppenders"),
@@ -84,6 +90,8 @@ public final class BlockRenderProfiler {
     private static final class TaskTiming {
         private final long[] starts = new long[Stage.values().length];
         private final long[] accumulated = new long[Stage.values().length];
+        private final int[] sampledCalls = new int[Stage.values().length];
+        private final boolean[] sampledActive = new boolean[Stage.values().length];
         private long blockRenderNanos;
         private long meshFinalizeNanos;
     }
@@ -147,6 +155,8 @@ public final class BlockRenderProfiler {
         TaskTiming timing = TASK_TIMING.get();
         Arrays.fill(timing.starts, 0L);
         Arrays.fill(timing.accumulated, 0L);
+        Arrays.fill(timing.sampledCalls, 0);
+        Arrays.fill(timing.sampledActive, false);
         timing.blockRenderNanos = 0L;
         timing.meshFinalizeNanos = 0L;
         begin(Stage.MESH_EXECUTE);
@@ -162,6 +172,11 @@ public final class BlockRenderProfiler {
 
         TaskTiming timing = TASK_TIMING.get();
         recordAccumulated(Stage.BLOCK_MODEL, timing);
+        recordAccumulated(Stage.MODEL_PART_EMIT, timing);
+        recordAccumulated(Stage.PROCESS_QUAD, timing);
+        recordAccumulated(Stage.SHADE_QUAD, timing);
+        recordAccumulated(Stage.TINT_QUAD, timing);
+        recordAccumulated(Stage.BUFFER_QUAD, timing);
         recordAccumulated(Stage.FLUID_RENDER, timing);
 
         if (timing.blockRenderNanos > 0L) {
@@ -226,6 +241,31 @@ public final class BlockRenderProfiler {
         if (start != 0L) timing.accumulated[index] += System.nanoTime() - start;
     }
 
+    /** Samples one in every N invocations of a hot per-quad method. */
+    public static void beginSampledAccumulated(Stage stage) {
+        if (!enabled) return;
+        TaskTiming timing = TASK_TIMING.get();
+        int index = stage.ordinal();
+        int call = timing.sampledCalls[index]++;
+        if (call % HOT_PATH_SAMPLE_INTERVAL == 0) {
+            timing.starts[index] = System.nanoTime();
+            timing.sampledActive[index] = true;
+        } else {
+            timing.sampledActive[index] = false;
+        }
+    }
+
+    /** Adds a scaled sample to estimate total time without timing every quad. */
+    public static void endSampledAccumulated(Stage stage) {
+        if (!enabled) return;
+        TaskTiming timing = TASK_TIMING.get();
+        int index = stage.ordinal();
+        if (!timing.sampledActive[index]) return;
+        timing.sampledActive[index] = false;
+        timing.accumulated[index] += (System.nanoTime() - timing.starts[index]) * HOT_PATH_SAMPLE_INTERVAL;
+        timing.starts[index] = 0L;
+    }
+
     public static void report() {
         SodiumRustClient.LOGGER.info("========== Sodium-Rust block profile ==========");
         SodiumRustClient.LOGGER.info("enabled={}, sampleCapacityPerStage={}", enabled, SAMPLE_CAPACITY);
@@ -233,7 +273,9 @@ public final class BlockRenderProfiler {
             SodiumRustClient.LOGGER.info(stage.format());
         }
         SodiumRustClient.LOGGER.info("Note: meshExecute is worker-thread CPU wall time; phase timings are CPU wall time, not GPU execution time.");
-        SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize - meshConsolidation.");
+        SodiumRustClient.LOGGER.info("Hot-path stages use 1-in-{} sampling with scaled estimates.", HOT_PATH_SAMPLE_INTERVAL);
+        SodiumRustClient.LOGGER.info("Hot-path stages overlap and are inclusive; do not sum them. modelPartEmit includes nested quad processing.");
+        SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize minus measured finalization sub-stages.");
         SodiumRustClient.LOGGER.info("================================================");
     }
 }
