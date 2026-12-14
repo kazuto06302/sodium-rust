@@ -253,3 +253,21 @@ These stages are nested and inclusive: `modelPartEmit` can include `processQuad`
 - Only normally completed worker tasks produce per-task samples. A task that exits through cancellation or an exception before the normal return may not contribute a complete sample.
 
 Use the same world, camera path, render distance, graphics settings, and workload across repeated runs. Record cold chunk loading separately from block-update rebuilds. Do not compare only FPS; compare stage distributions and task counts, and keep the mod/resource-pack/shader configuration fixed.
+
+### Flat / Smooth light pipeline profiling
+
+The lighting detail pass distinguishes the concrete Sodium implementations and the major dispatch branches in `SmoothLightPipeline`:
+
+- `lightPipelineFlatCalculate`: sampled duration of `FlatLightPipeline.calculate`.
+- `lightPipelineSmoothCalculate`: sampled duration of `SmoothLightPipeline.calculate`, including its branch selection and selected branch body.
+- `lightSmoothAlignedFull`: `applyAlignedFullFace`.
+- `lightSmoothAlignedPartial`: `applyAlignedPartialFace`.
+- `lightSmoothParallel`: `applyParallelFace`.
+- `lightSmoothNonParallel`: `applyNonParallelFace`.
+- `lightSmoothIrregular`: `applyIrregularFace`.
+
+Each sampled stage reports `calls`, the actual number of method invocations observed across completed chunk tasks, alongside the scaled duration estimate. Durations use the existing deterministic 1-in-16 sampling policy. A branch with zero calls was not used by the measured workload; a branch with calls but a zero duration should be treated as a possible Mixin target mismatch until verified.
+
+The concrete Flat/Smooth totals overlap the existing `lightPipelineCalculate` interface-call timing and must not be added to it. The five Smooth branch timings are nested inside `lightPipelineSmoothCalculate` and must not be added to that parent. The branch stages are intended to show workload distribution and identify which path merits deeper inspection, not to provide independent additive costs.
+
+The profiling hooks are opt-in and use `require=0` because Sodium is an optional integration target. Verify nonzero call counts for the expected Flat/Smooth paths in the actual runtime before interpreting zero values as absence of work.
