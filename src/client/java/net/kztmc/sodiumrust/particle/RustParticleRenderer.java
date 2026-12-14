@@ -241,9 +241,6 @@ public final class RustParticleRenderer {
             float red = colors[colorOffset];
             float green = colors[colorOffset + 1];
             float blue = colors[colorOffset + 2];
-            float red = colors[colorOffset];
-            float green = colors[colorOffset + 1];
-            float blue = colors[colorOffset + 2];
             float alpha = preparedAlphas[i];
 
             vertices.addVertex(
