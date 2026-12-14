@@ -97,7 +97,7 @@ public abstract class SodiumBlockRendererProfileMixin {
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/caffeinemc/mods/sodium/api/util/ColorMixer;mulComponentWise(II)I",
-                    ordinal = 3,
+                    ordinal = 0,
                     shift = At.Shift.AFTER
             ),
             remap = false,
