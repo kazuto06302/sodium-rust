@@ -157,8 +157,8 @@ Collected on 2026-12-12 after switching the active manager path to the single-ca
 Use the dedicated render-only baseline to compare the Java ParticleEngine path without particle motion or expiry removing particles from the camera view:
 
 ```text
-/sodiumrust benchmark stop
-/sodiumrust benchmark count 10000 render
+/sodiumrust particle stop
+/sodiumrust particle benchmark count 10000 render
 ```
 
 This creates Java `SingleQuadParticle` instances distributed in a compact plane in front of the player. Their tick method is intentionally a no-op, so their positions and lifetime remain stable until the benchmark is stopped. The normal Java ParticleEngine extraction, grouping, vertex building and execution path remains active and is measured by the Java render profiler.
@@ -166,29 +166,29 @@ This creates Java `SingleQuadParticle` instances distributed in a compact plane 
 Collect several consecutive `Java ParticleEngine render profile` lines after warm-up. Stop with:
 
 ```text
-/sodiumrust benchmark stop
+/sodiumrust particle stop
 ```
 
-For the Rust custom-renderer comparison, run `/sodiumrust renderer provider 10000` under the same camera, resolution and shader settings. These profiles are CPU-side measurements; GPU/frame-time measurements should still be considered separately.
+For the Rust custom-renderer comparison, run `/sodiumrust particle renderer provider 10000` under the same camera, resolution and shader settings. These profiles are CPU-side measurements; GPU/frame-time measurements should still be considered separately.
 
 ## One-command Java/Rust render comparison
 
 Run both renderers in parallel with a fixed, non-moving particle layout:
 
 ```text
-/sodiumrust benchmark compare
+/sodiumrust particle benchmark compare
 ```
 
 The default runs 10,000 Java ParticleEngine particles and 10,000 Rust-rendered particles (20,000 total). To choose the count per renderer:
 
 ```text
-/sodiumrust benchmark count 10000 compare
+/sodiumrust particle benchmark count 10000 compare
 ```
 
 Both particle sets use the same deterministic positions in front of the camera. Java particles do not tick or expire during the test; Rust particles use zero velocity and zero gravity. The Java and Rust renderer profiles are emitted independently every 30 frames. Stop both with:
 
 ```text
-/sodiumrust benchmark stop
+/sodiumrust particle stop
 ```
 
 Because both renderers run in the same scene, this is a concurrent comparison and the total particle load is twice the requested count. Compare the per-renderer CPU profile phases; do not treat the GPU transfer timing as directly equivalent to Java's execute phase.
@@ -206,7 +206,7 @@ These are CPU wall-clock timings, not GPU execution timestamps. Pool acquisition
 
 ## Aligned Java/Rust renderer profile — 2026-12-14
 
-Collected with `/sodiumrust benchmark count 10000 compare` on Minecraft 26.3, branch `26.3`.
+Collected with `/sodiumrust particle benchmark count 10000 compare` on Minecraft 26.3, branch `26.3`.
 
 ### Conditions
 
@@ -299,3 +299,35 @@ These diagnostic subphases are nested or cover related parts of the upload path;
 | Rust Transfer average | 0.5221 ms |
 | Rust Geometry Compute average | 0.2838 ms |
 | Java measured total average | 4.1521 ms |
+
+
+## Command organization
+
+All particle-related test and benchmark commands are grouped under the `/sodiumrust particle` root.
+
+| Command | Purpose |
+|---|---|
+| `/sodiumrust particle benchmark vanilla` | Java/ParticleEngine simulation baseline |
+| `/sodiumrust particle benchmark rust` | Rust simulation with Java ParticleEngine-backed particles |
+| `/sodiumrust particle benchmark render` | Static Java ParticleEngine render baseline |
+| `/sodiumrust particle benchmark compare` | Concurrent 10,000 Java + 10,000 Rust renderer comparison |
+| `/sodiumrust particle benchmark <count> vanilla\|rust\|render\|compare` | Same benchmark modes with a custom count (1–100,000) |
+| `/sodiumrust particle renderer test <count>` | Rust custom-renderer visual test |
+| `/sodiumrust particle renderer provider <count>` | Fabric particle-provider integration test |
+| `/sodiumrust particle stop` | Stop the active particle test/benchmark and clear its particles |
+
+The previous top-level `/sodiumrust benchmark ...` and `/sodiumrust renderer ...` paths have been consolidated into this namespace. Update old command examples accordingly.
+
+
+## Final renderer optimization experiment — 2026-12-14 (rejected)
+
+The final experiment fused Rust-side geometry calculation and Java vertex emission into one loop, replacing the separate `geometry` and `vertexWrite` profile phases with `geometryAndVertexWrite`. It was tested with 10,000 particles per renderer, 60 warm-up frames and 120 measured frames, with Java and Rust running concurrently (20,000 total particles).
+
+| Run | Rust snapshot avg (ms) | Geometry + vertex write avg (ms) | Transfer avg (ms) | Rust measured total avg (ms) | Java measured total avg (ms) |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.2920 | 1.7734 | 1.0943 | 3.2439 | 6.6349 |
+| 2 | 0.2859 | 1.5884 | 1.0423 | 2.9934 | 6.7798 |
+
+The experiment did not demonstrate an improvement against the aligned pre-experiment baseline (Rust total 1.5248 ms; geometry 0.2838 ms + vertex write 0.5443 ms; transfer 0.5221 ms). The Java renderer was also slower in this session, indicating substantial run-to-run system load variation. The fused implementation was reverted; the maintained implementation retains the separate geometry and vertex-write stages. These results are recorded as a rejected experiment, not as a new performance baseline. The profile phase definitions differ, so the fused geometry/write value is not a directly comparable sum of independently measured phases.
+
+The packed-ARGB color experiment was also rejected and reverted after it failed to show a repeatable improvement. The final particle optimization phase is closed; do not resume micro-optimizing this path without new profiling evidence or a newly identified bottleneck.
