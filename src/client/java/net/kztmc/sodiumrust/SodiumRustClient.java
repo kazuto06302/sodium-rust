@@ -3,6 +3,7 @@ package net.kztmc.sodiumrust;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.kztmc.sodiumrust.benchmark.NativeParticleBufferBenchmark;
+import net.kztmc.sodiumrust.block.BlockRenderProfiler;
 import net.kztmc.sodiumrust.benchmark.ParticleBenchmark;
 import net.kztmc.sodiumrust.bridge.NativeBridge;
 import net.kztmc.sodiumrust.bridge.NativeLibraryLoader;
@@ -25,6 +26,9 @@ public final class SodiumRustClient implements ClientModInitializer {
             LOGGER.warn("Sodium was not found. Sodium-Rust remains disabled.");
             return;
         }
+
+        // Block profiling is independent of the optional native Rust runtime.
+        BlockRenderProfiler.initialize();
 
         try {
             NativeLibraryLoader.load();
