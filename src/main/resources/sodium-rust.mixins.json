@@ -18,6 +18,8 @@
     "client.SodiumFlatLightPipelineProfileMixin",
     "client.SodiumSmoothLightPipelineProfileMixin",
     "client.SodiumAoFaceDataProfileMixin",
+    "client.SodiumArrayLightDataCacheProfileMixin",
+    "client.SodiumLightDataAccessProfileMixin",
     "client.SodiumFluidRendererProfileMixin",
     "client.SodiumChunkBuildBuffersProfileMixin",
     "client.SodiumVisibleFaceProfileMixin",
