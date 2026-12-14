@@ -33,6 +33,13 @@ public final class BlockRenderProfiler {
         TINT_QUAD("tintQuad"),
         BUFFER_QUAD("bufferQuad"),
         LIGHT_PIPELINE_CALCULATE("lightPipelineCalculate"),
+        LIGHT_PIPELINE_FLAT_CALCULATE("lightPipelineFlatCalculate"),
+        LIGHT_PIPELINE_SMOOTH_CALCULATE("lightPipelineSmoothCalculate"),
+        LIGHT_SMOOTH_ALIGNED_FULL("lightSmoothAlignedFull"),
+        LIGHT_SMOOTH_ALIGNED_PARTIAL("lightSmoothAlignedPartial"),
+        LIGHT_SMOOTH_PARALLEL("lightSmoothParallel"),
+        LIGHT_SMOOTH_NON_PARALLEL("lightSmoothNonParallel"),
+        LIGHT_SMOOTH_IRREGULAR("lightSmoothIrregular"),
         LIGHT_VERTEX_APPLY("lightVertexApply"),
         COLOR_PROVIDER_GET("colorProviderGet"),
         COLOR_VERTEX_MULTIPLY("colorVertexMultiply"),
@@ -52,6 +59,7 @@ public final class BlockRenderProfiler {
         private final AtomicInteger sampleCount = new AtomicInteger();
         private final LongAdder totalNanos = new LongAdder();
         private final LongAccumulator maxNanos = new LongAccumulator(Long::max, 0L);
+        private final LongAdder invocationCount = new LongAdder();
         private final long[] samples = new long[SAMPLE_CAPACITY];
 
         Stage(String label) {
@@ -62,6 +70,11 @@ public final class BlockRenderProfiler {
             sampleCount.set(0);
             totalNanos.reset();
             maxNanos.reset();
+            invocationCount.reset();
+        }
+
+        private void recordInvocations(int count) {
+            if (count > 0) invocationCount.add(count);
         }
 
         private void record(long nanos) {
@@ -83,8 +96,8 @@ public final class BlockRenderProfiler {
             long median = sorted[(stored - 1) / 2];
             long p95 = sorted[Math.max(0, (int) Math.ceil(stored * 0.95) - 1)];
             return String.format(java.util.Locale.ROOT,
-                    "%s: samples=%d (stored=%d), avg=%.3f ms, median=%.3f ms, p95=%.3f ms, max=%.3f ms",
-                    label, count, stored,
+                    "%s: samples=%d (stored=%d), calls=%d, avg=%.3f ms, median=%.3f ms, p95=%.3f ms, max=%.3f ms",
+                    label, count, stored, invocationCount.sum(),
                     totalNanos.sum() / (double) count / 1_000_000.0,
                     median / 1_000_000.0, p95 / 1_000_000.0,
                     maxNanos.get() / 1_000_000.0);
@@ -186,6 +199,13 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.TINT_QUAD, timing);
         recordSampledAccumulated(Stage.BUFFER_QUAD, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_CALCULATE, timing);
+        recordSampledAccumulated(Stage.LIGHT_PIPELINE_FLAT_CALCULATE, timing);
+        recordSampledAccumulated(Stage.LIGHT_PIPELINE_SMOOTH_CALCULATE, timing);
+        recordSampledAccumulated(Stage.LIGHT_SMOOTH_ALIGNED_FULL, timing);
+        recordSampledAccumulated(Stage.LIGHT_SMOOTH_ALIGNED_PARTIAL, timing);
+        recordSampledAccumulated(Stage.LIGHT_SMOOTH_PARALLEL, timing);
+        recordSampledAccumulated(Stage.LIGHT_SMOOTH_NON_PARALLEL, timing);
+        recordSampledAccumulated(Stage.LIGHT_SMOOTH_IRREGULAR, timing);
         recordSampledAccumulated(Stage.LIGHT_VERTEX_APPLY, timing);
         recordSampledAccumulated(Stage.COLOR_PROVIDER_GET, timing);
         recordSampledAccumulated(Stage.COLOR_VERTEX_MULTIPLY, timing);
@@ -223,6 +243,7 @@ public final class BlockRenderProfiler {
         int index = stage.ordinal();
         int sampled = timing.sampledCount[index];
         int calls = timing.sampledCalls[index];
+        stage.recordInvocations(calls);
         if (sampled == 0 || calls == 0) {
             stage.record(0L);
             return;
