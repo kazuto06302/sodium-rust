@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Pseudo
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.model.light.smooth.SmoothLightPipeline", remap = false)
@@ -21,12 +22,12 @@ public abstract class SodiumSmoothLightPipelineProfileMixin {
     }
 
     @Inject(method = "getCachedFaceData", at = @At("HEAD"), remap = false, require = 0)
-    private void sodiumRust$beginFaceCacheLookup(CallbackInfo ci) {
+    private void sodiumRust$beginFaceCacheLookup(CallbackInfoReturnable<?> cir) {
         BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.AO_FACE_CACHE_LOOKUP);
     }
 
     @Inject(method = "getCachedFaceData", at = @At("RETURN"), remap = false, require = 0)
-    private void sodiumRust$endFaceCacheLookup(CallbackInfo ci) {
+    private void sodiumRust$endFaceCacheLookup(CallbackInfoReturnable<?> cir) {
         BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.AO_FACE_CACHE_LOOKUP);
     }
 
