@@ -238,10 +238,12 @@ public final class RustParticleRenderer {
             float u1 = SPRITE_U1[spriteIndex];
             float v0 = SPRITE_V0[spriteIndex];
             float v1 = SPRITE_V1[spriteIndex];
-            float red = colors[colorOffset];
-            float green = colors[colorOffset + 1];
-            float blue = colors[colorOffset + 2];
-            float alpha = preparedAlphas[i];
+            // Quantize each particle's shared color once instead of converting four times
+            // through VertexConsumer.setColor(float, float, float, float).
+            int red = (int) (colors[colorOffset] * 255.0F);
+            int green = (int) (colors[colorOffset + 1] * 255.0F);
+            int blue = (int) (colors[colorOffset + 2] * 255.0F);
+            int alpha = (int) (preparedAlphas[i] * 255.0F);
 
             vertices.addVertex(
                     preparedQuadPositions[vertexOffset], preparedQuadPositions[vertexOffset + 1], preparedQuadPositions[vertexOffset + 2])
