@@ -14,6 +14,7 @@
     "client.QuadParticleFeatureRendererProfileMixin",
     "client.SodiumChunkMeshingProfileMixin",
     "client.SodiumBlockRendererProfileMixin",
+    "client.SodiumBlockRenderContextProfileMixin",
     "client.SodiumFluidRendererProfileMixin",
     "client.SodiumChunkBuildBuffersProfileMixin",
     "client.SodiumVisibleFaceProfileMixin",
