@@ -21,7 +21,7 @@ public final class BlockRenderProfiler {
     private static volatile boolean enabled;
 
     public enum Stage {
-        SLICE_CAPTURE("sliceCapture"),
+        TASK_PREPARE("taskPrepare"),
         MESH_EXECUTE("meshExecute"),
         MAIN_RESULT("mainResult");
 
