@@ -12,8 +12,7 @@
     "client.ParticleEngineProfileMixin",
     "client.QuadParticleRenderStateProfileMixin",
     "client.QuadParticleFeatureRendererProfileMixin",
-    "client.SodiumChunkMeshingProfileMixin",
-    "client.SodiumRenderSectionManagerProfileMixin"
+    "client.SodiumChunkMeshingProfileMixin"
   ],
   "injectors": {
     "defaultRequire": 1
