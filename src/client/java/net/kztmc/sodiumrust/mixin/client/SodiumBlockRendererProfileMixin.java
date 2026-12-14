@@ -19,4 +19,33 @@ public abstract class SodiumBlockRendererProfileMixin {
     private void sodiumRust$endBlockModel(CallbackInfo ci) {
         BlockRenderProfiler.endAccumulated(BlockRenderProfiler.Stage.BLOCK_MODEL);
     }
+    @Inject(method = "processQuad", at = @At("HEAD"), remap = false, require = 0)
+    private void sodiumRust$beginProcessQuad(CallbackInfo ci) {
+        BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.PROCESS_QUAD);
+    }
+
+    @Inject(method = "processQuad", at = @At("RETURN"), remap = false, require = 0)
+    private void sodiumRust$endProcessQuad(CallbackInfo ci) {
+        BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.PROCESS_QUAD);
+    }
+
+    @Inject(method = "tintQuad", at = @At("HEAD"), remap = false, require = 0)
+    private void sodiumRust$beginTintQuad(CallbackInfo ci) {
+        BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.TINT_QUAD);
+    }
+
+    @Inject(method = "tintQuad", at = @At("RETURN"), remap = false, require = 0)
+    private void sodiumRust$endTintQuad(CallbackInfo ci) {
+        BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.TINT_QUAD);
+    }
+
+    @Inject(method = "bufferQuad", at = @At("HEAD"), remap = false, require = 0)
+    private void sodiumRust$beginBufferQuad(CallbackInfo ci) {
+        BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.BUFFER_QUAD);
+    }
+
+    @Inject(method = "bufferQuad", at = @At("RETURN"), remap = false, require = 0)
+    private void sodiumRust$endBufferQuad(CallbackInfo ci) {
+        BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.BUFFER_QUAD);
+    }
 }
