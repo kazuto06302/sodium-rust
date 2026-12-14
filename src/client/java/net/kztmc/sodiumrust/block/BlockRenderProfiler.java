@@ -41,6 +41,9 @@ public final class BlockRenderProfiler {
         VERTEX_BUFFER_GROW("vertexBufferGrow"),
         VERTEX_BUFFER_RESET_BYTES("vertexBufferResetBytes"),
         VERTEX_BUFFER_GROW_BYTES("vertexBufferGrowBytes"),
+        VERTEX_BUFFER_START_NULL("vertexBufferStartNull"),
+        VERTEX_BUFFER_START_CAPACITY_MATCH("vertexBufferStartCapacityMatch"),
+        VERTEX_BUFFER_START_CAPACITY_MISMATCH("vertexBufferStartCapacityMismatch"),
         LIGHT_PIPELINE_CALCULATE("lightPipelineCalculate"),
         LIGHT_PIPELINE_FLAT_CALCULATE("lightPipelineFlatCalculate"),
         LIGHT_PIPELINE_SMOOTH_CALCULATE("lightPipelineSmoothCalculate"),
@@ -297,6 +300,11 @@ public final class BlockRenderProfiler {
     private static void recordSampledAccumulated(Stage stage, TaskTiming timing) {
         stage.recordInvocations(timing.sampledCalls[stage.ordinal()]);
         stage.record(estimateSampledNanos(stage, timing));
+    }
+
+    public static void recordCounter(Stage stage) {
+        if (!enabled) return;
+        stage.recordInvocations(1);
     }
 
     public static void recordMetric(Stage stage, long value) {
