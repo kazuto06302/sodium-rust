@@ -37,6 +37,10 @@ public final class BlockRenderProfiler {
         VERTEX_ENCODER_WRITE("vertexEncoderWrite"),
         VERTEX_BUFFER_CAPACITY_CHECK("vertexBufferCapacityCheck"),
         VERTEX_BUFFER_REALLOCATE("vertexBufferReallocate"),
+        VERTEX_BUFFER_INITIAL_RESET("vertexBufferInitialReset"),
+        VERTEX_BUFFER_GROW("vertexBufferGrow"),
+        VERTEX_BUFFER_RESET_BYTES("vertexBufferResetBytes"),
+        VERTEX_BUFFER_GROW_BYTES("vertexBufferGrowBytes"),
         LIGHT_PIPELINE_CALCULATE("lightPipelineCalculate"),
         LIGHT_PIPELINE_FLAT_CALCULATE("lightPipelineFlatCalculate"),
         LIGHT_PIPELINE_SMOOTH_CALCULATE("lightPipelineSmoothCalculate"),
@@ -72,6 +76,8 @@ public final class BlockRenderProfiler {
         private final LongAdder totalNanos = new LongAdder();
         private final LongAccumulator maxNanos = new LongAccumulator(Long::max, 0L);
         private final LongAdder invocationCount = new LongAdder();
+        private final LongAdder valueTotal = new LongAdder();
+        private final LongAccumulator maxValue = new LongAccumulator(Long::max, 0L);
         private final long[] samples = new long[SAMPLE_CAPACITY];
 
         Stage(String label) {
@@ -83,9 +89,11 @@ public final class BlockRenderProfiler {
             totalNanos.reset();
             maxNanos.reset();
             invocationCount.reset();
+            valueTotal.reset();
+            maxValue.reset();
         }
 
-        private void recordInvocations(int count) {
+        private void recordValue(long value) {\n            if (value < 0L) return;\n            valueTotal.add(value);\n            maxValue.accumulate(value);\n        }\n\n        private void recordInvocations(int count) {
             if (count > 0) invocationCount.add(count);
         }
 
@@ -112,7 +120,7 @@ public final class BlockRenderProfiler {
                     label, count, stored, invocationCount.sum(),
                     totalNanos.sum() / (double) count / 1_000_000.0,
                     median / 1_000_000.0, p95 / 1_000_000.0,
-                    maxNanos.get() / 1_000_000.0);
+                    maxNanos.get() / 1_000_000.0)\n                    + (valueTotal.sum() > 0L ? String.format(java.util.Locale.ROOT, ", valueTotal=%d, valueMax=%d", valueTotal.sum(), maxValue.get()) : "");
         }
     }
 
@@ -214,7 +222,7 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.VERTEX_BUFFER_PUSH, timing);
         recordSampledAccumulated(Stage.VERTEX_ENCODER_WRITE, timing);
         recordSampledAccumulated(Stage.VERTEX_BUFFER_CAPACITY_CHECK, timing);
-        recordSampledAccumulated(Stage.VERTEX_BUFFER_REALLOCATE, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_REALLOCATE, timing);\n        recordSampledAccumulated(Stage.VERTEX_BUFFER_INITIAL_RESET, timing);\n        recordSampledAccumulated(Stage.VERTEX_BUFFER_GROW, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_CALCULATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_FLAT_CALCULATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_SMOOTH_CALCULATE, timing);
@@ -281,7 +289,7 @@ public final class BlockRenderProfiler {
         stage.record(estimateSampledNanos(stage, timing));
     }
 
-    public static void begin(Stage stage) {
+    public static void recordMetric(Stage stage, long value) {\n        if (!enabled) return;\n        stage.recordInvocations(1);\n        stage.recordValue(value);\n    }\n\n    public static void begin(Stage stage) {
         if (!enabled) return;
         TASK_TIMING.get().starts[stage.ordinal()] = System.nanoTime();
     }
@@ -352,7 +360,7 @@ public final class BlockRenderProfiler {
         SodiumRustClient.LOGGER.info("Hot-path stages overlap and are inclusive; do not sum them. modelPartEmit includes nested quad processing.");
         SodiumRustClient.LOGGER.info("shadeQuad contains lightPipelineCalculate and lightVertexApply; tintQuad contains colorProviderGet and colorVertexMultiply. These detail stages are sampled estimates.");
         SodiumRustClient.LOGGER.info("AO cache stages are nested: aoCacheGet includes aoCacheCompute; aoFaceInitLightData includes aoCacheGet and aoCornerBrightness. aoInitOther is a residual estimate.");
-        SodiumRustClient.LOGGER.info("Vertex buffer stages are nested: vertexBufferPush includes vertexEncoderWrite; vertexBufferStart and vertexBufferCapacityCheck may include vertexBufferReallocate. All use sampled estimates.");
+        SodiumRustClient.LOGGER.info("Vertex buffer stages are nested: vertexBufferPush includes vertexEncoderWrite; vertexBufferStart includes vertexBufferInitialReset; vertexBufferCapacityCheck may include vertexBufferGrow and vertexBufferReallocate. Grow/reset requested-byte metrics are totals across actual invocations.");
         SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize minus measured finalization sub-stages.");
         SodiumRustClient.LOGGER.info("================================================");
     }
