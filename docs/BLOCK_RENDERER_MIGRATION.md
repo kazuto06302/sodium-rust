@@ -296,3 +296,18 @@ The next profiling pass separates the cache-backed data path from the remaining 
 - `aoCornerBrightness`: unchanged nested four-corner lightmap normalization/emissive calculation.
 
 Do not add `aoCacheCompute` to `aoCacheGet`, or add `aoCacheGet` and `aoCornerBrightness` to `aoFaceInitLightData`; all are nested. `aoInitOther` is intended to approximate the exclusive remainder. These probes use the same opt-in 1-in-16 sampling policy and report actual invocation counts separately from scaled duration estimates. The cache-compute stage is especially important: a high value means Minecraft data resolution on cache misses dominates, which should remain Java-side rather than being moved wholesale into Rust.
+
+
+### Vertex encoding and native-buffer profiling
+
+This pass decomposes the existing `bufferQuad` cost without changing Sodium's encoder or buffer behavior. It targets Sodium 0.9.4 at pinned source commit `270e92a`.
+
+- `vertexBufferStart`: sampled time in `ChunkMeshBufferBuilder.start(int)`, including per-build buffer reset and its initial native-memory reallocation.
+- `vertexBufferPush`: sampled time in `ChunkMeshBufferBuilder.push(Vertex[], int)`; includes capacity checking, any growth/reallocation, and the encoder call.
+- `vertexEncoderWrite`: sampled time around the `ChunkVertexEncoder.write(long, int, Vertex[], int)` interface call inside `push`. This is the compact 20-byte-per-vertex encoder on the default 26.3 Sodium vertex type.
+- `vertexBufferCapacityCheck`: sampled time in `ensureCapacity(int)`, including any growth path.
+- `vertexBufferReallocate`: sampled time in `reallocate(int)`, including native memory realloc and MemorySegment recreation. It can be called both by buffer start and capacity growth.
+
+All these stages use deterministic 1-in-16 sampling and are accumulated per chunk task. They are nested: `vertexBufferPush` includes `vertexEncoderWrite` and `vertexBufferCapacityCheck`; `vertexBufferStart` and `vertexBufferCapacityCheck` may include `vertexBufferReallocate`. Do not sum nested stages. `bufferQuad` remains the parent stage and also includes quad-to-vertex record conversion, translucent collection, and sprite tracking, so its exclusive remainder can help identify work outside the buffer builder.
+
+The encoder timing is a measurement of the existing Java lambda, not evidence that Rust will be faster. If encoder time is small relative to `vertexBufferPush`, investigate buffer growth/allocation or other surrounding work. If `vertexBufferStart` or `vertexBufferReallocate` is material, inspect allocation churn before considering a language port. No vertex format, buffer lifecycle, or rendering behavior is changed by this instrumentation.
