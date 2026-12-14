@@ -63,7 +63,6 @@ public final class RustParticleRenderer {
     private static float partialTick;
     private static float[] preparedQuadPositions = new float[0];
     private static float[] preparedAlphas = new float[0];
-    private static int[] preparedPackedColors = new int[0];
     private static int[] preparedSpriteIndices = new int[0];
 
     private static final int PROFILE_WARMUP_FRAMES = 60;
@@ -203,11 +202,6 @@ public final class RustParticleRenderer {
             float fade = Math.min(1.0f, remaining * 4.0f);
             int colorOffset = i * 4;
             preparedAlphas[i] = colors[colorOffset + 3] * fade;
-            int red = (int) (colors[colorOffset] * 255.0f);
-            int green = (int) (colors[colorOffset + 1] * 255.0f);
-            int blue = (int) (colors[colorOffset + 2] * 255.0f);
-            int alpha = (int) (preparedAlphas[i] * 255.0f);
-            preparedPackedColors[i] = (alpha << 24) | (red << 16) | (green << 8) | blue;
 
             float rotation = rotations[i];
             float cos = Mth.cos(rotation);
@@ -247,20 +241,23 @@ public final class RustParticleRenderer {
             float red = colors[colorOffset];
             float green = colors[colorOffset + 1];
             float blue = colors[colorOffset + 2];
-            int packedColor = preparedPackedColors[i];
+            float red = colors[colorOffset];
+            float green = colors[colorOffset + 1];
+            float blue = colors[colorOffset + 2];
+            float alpha = preparedAlphas[i];
 
             vertices.addVertex(
                     preparedQuadPositions[vertexOffset], preparedQuadPositions[vertexOffset + 1], preparedQuadPositions[vertexOffset + 2])
-                    .setUv(u0, v1).setColor(packedColor).setLight(0x00F000F0);
+                    .setUv(u0, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(
                     preparedQuadPositions[vertexOffset + 3], preparedQuadPositions[vertexOffset + 4], preparedQuadPositions[vertexOffset + 5])
-                    .setUv(u1, v1).setColor(packedColor).setLight(0x00F000F0);
+                    .setUv(u1, v1).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(
                     preparedQuadPositions[vertexOffset + 6], preparedQuadPositions[vertexOffset + 7], preparedQuadPositions[vertexOffset + 8])
-                    .setUv(u1, v0).setColor(packedColor).setLight(0x00F000F0);
+                    .setUv(u1, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
             vertices.addVertex(
                     preparedQuadPositions[vertexOffset + 9], preparedQuadPositions[vertexOffset + 10], preparedQuadPositions[vertexOffset + 11])
-                    .setUv(u0, v0).setColor(packedColor).setLight(0x00F000F0);
+                    .setUv(u0, v0).setColor(red, green, blue, alpha).setLight(0x00F000F0);
         }
         recordVertexWriteTime(System.nanoTime() - vertexWriteStarted);
 
@@ -354,7 +351,6 @@ public final class RustParticleRenderer {
         }
         int capacity = Math.max(particleCount, Math.max(256, preparedAlphas.length * 2));
         preparedAlphas = new float[capacity];
-        preparedPackedColors = new int[capacity];
         preparedSpriteIndices = new int[capacity];
         preparedQuadPositions = new float[capacity * 12];
     }
