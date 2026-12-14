@@ -32,6 +32,10 @@ public final class BlockRenderProfiler {
         TRANSLUCENCY_SORTING("translucencySorting"),
         MESH_FINALIZE("meshFinalize"),
         MESH_CONSOLIDATION("meshConsolidation"),
+        VISIBLE_FACE_CALC("visibleFaceCalc"),
+        OCCLUSION_RESOLVE("occlusionResolve"),
+        TRANSLUCENT_INDEX_WRITE("translucentIndexWrite"),
+        OUTPUT_CONSTRUCTION("outputConstruction"),
         MESH_FINALIZE_OTHER("meshFinalizeOther");
 
         private final String label;
@@ -170,8 +174,16 @@ public final class BlockRenderProfiler {
         // Only tasks which reached Sodium's final meshing phase contribute these samples.
         if (timing.meshFinalizeNanos > 0L) {
             recordAccumulated(Stage.MESH_CONSOLIDATION, timing);
+            recordAccumulated(Stage.VISIBLE_FACE_CALC, timing);
+            recordAccumulated(Stage.OCCLUSION_RESOLVE, timing);
+            recordAccumulated(Stage.TRANSLUCENT_INDEX_WRITE, timing);
+            recordAccumulated(Stage.OUTPUT_CONSTRUCTION, timing);
             long finalizeOther = timing.meshFinalizeNanos
-                    - timing.accumulated[Stage.MESH_CONSOLIDATION.ordinal()];
+                    - timing.accumulated[Stage.MESH_CONSOLIDATION.ordinal()]
+                    - timing.accumulated[Stage.VISIBLE_FACE_CALC.ordinal()]
+                    - timing.accumulated[Stage.OCCLUSION_RESOLVE.ordinal()]
+                    - timing.accumulated[Stage.TRANSLUCENT_INDEX_WRITE.ordinal()]
+                    - timing.accumulated[Stage.OUTPUT_CONSTRUCTION.ordinal()];
             Stage.MESH_FINALIZE_OTHER.record(Math.max(0L, finalizeOther));
         }
     }
