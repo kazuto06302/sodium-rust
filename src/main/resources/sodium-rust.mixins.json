@@ -17,6 +17,7 @@
     "client.SodiumBlockRenderContextProfileMixin",
     "client.SodiumFlatLightPipelineProfileMixin",
     "client.SodiumSmoothLightPipelineProfileMixin",
+    "client.SodiumAoFaceDataProfileMixin",
     "client.SodiumFluidRendererProfileMixin",
     "client.SodiumChunkBuildBuffersProfileMixin",
     "client.SodiumVisibleFaceProfileMixin",
