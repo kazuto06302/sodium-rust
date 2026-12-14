@@ -23,6 +23,7 @@
     "client.SodiumFluidRendererProfileMixin",
     "client.SodiumChunkBuildBuffersProfileMixin",
     "client.SodiumChunkMeshBufferBuilderProfileMixin",
+    "client.SodiumChunkMeshBufferBuilderMixin",
     "client.SodiumVisibleFaceProfileMixin",
     "client.SodiumOcclusionResolveProfileMixin",
     "client.SodiumTranslucentIndexProfileMixin",
