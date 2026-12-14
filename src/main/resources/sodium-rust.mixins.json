@@ -11,7 +11,7 @@
     "client.FrontendCommandEncoderProfileMixin",
     "client.ParticleEngineProfileMixin",
     "client.QuadParticleRenderStateProfileMixin",
-    "client.QuadParticleFeatureRendererProfileMixin",
+    "client.QuadParticleFeatureRendererProfileMixin"
   ],
   "injectors": {
     "defaultRequire": 1
