@@ -151,6 +151,9 @@ public final class BlockRenderProfiler {
     /** Records per-call timings as one sample per completed chunk task. */
     public static void finishTask() {
         if (!enabled) return;
+        // A cancellation return can leave Sodium's "render blocks" profiler section open.
+        // Close our matching timer here; on the normal path it has already been closed.
+        end(Stage.BLOCK_RENDER);
         end(Stage.MESH_EXECUTE);
 
         TaskTiming timing = TASK_TIMING.get();
@@ -169,7 +172,6 @@ public final class BlockRenderProfiler {
     }
 
     private static void recordAccumulated(Stage stage, TaskTiming timing) {
-        timing = timing == null ? TASK_TIMING.get() : timing;
         stage.record(timing.accumulated[stage.ordinal()]);
     }
 
