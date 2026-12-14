@@ -12,12 +12,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class SodiumRenderSectionManagerProfileMixin {
     @Inject(method = "createRebuildTask", at = @At("HEAD"), remap = false)
     private void sodiumRust$beginSliceCapture(CallbackInfo ci) {
-        BlockRenderProfiler.begin(BlockRenderProfiler.Stage.SLICE_CAPTURE);
+        BlockRenderProfiler.begin(BlockRenderProfiler.Stage.TASK_PREPARE);
     }
 
     @Inject(method = "createRebuildTask", at = @At("RETURN"), remap = false)
     private void sodiumRust$endSliceCapture(CallbackInfo ci) {
-        BlockRenderProfiler.end(BlockRenderProfiler.Stage.SLICE_CAPTURE);
+        BlockRenderProfiler.end(BlockRenderProfiler.Stage.TASK_PREPARE);
     }
 
     @Inject(method = "processChunkBuilds", at = @At("HEAD"), remap = false)
