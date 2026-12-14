@@ -232,7 +232,7 @@ The next profiling pass keeps the existing per-section `blockModel` total and ad
 - `tintQuad`: `BlockRenderer.tintQuad`, including color-provider lookup/use and per-vertex tint multiplication.
 - `bufferQuad`: `BlockRenderer.bufferQuad`, including conversion into Sodium vertex records, translucent collection or vertex-buffer push, and sprite tracking.
 
-The per-quad methods are sampled at 1-in-16 invocations. Their measured durations are scaled by 16 to estimate aggregate per-section cost and reduce profiler overhead. These values are estimates, not exact totals. `modelPartEmit` is timed on every method call.
+The per-quad methods are sampled at 1-in-16 invocations. The measured durations are averaged and scaled by the actual invocation count divided by the number of sampled calls, estimating aggregate per-section cost while reducing profiler overhead. These values are estimates, not exact totals. `modelPartEmit` is timed on every method call.
 
 These stages are nested and inclusive: `modelPartEmit` can include `processQuad`; `processQuad` includes `tintQuad`, `shadeQuad`, and `bufferQuad`. Do not add these values together. Compare them to identify which inner operation dominates, not as independent costs. The existing `blockModel` remains the authoritative total for the full `renderModel` call.
 
