@@ -283,3 +283,16 @@ The next detail pass separates SmoothLightPipeline face-cache access from the ex
 - `aoCornerBrightness`: sampled time spent in `AoFaceData.calculateCornerBrightness`, the four-corner lightmap normalization/emissive calculation.
 
 The three timed stages use deterministic 1-in-16 sampling and are recorded per completed task. `aoFaceInitLightData` includes Java-side LightDataAccess cache reads and any underlying LevelSlice/block-state/light-property work on a miss. `aoCornerBrightness` is nested inside `aoFaceInitLightData`; do not add it to the parent. `aoFaceCacheLookup` also includes `aoFaceInitLightData`; do not add those values. Cache hit counts are exact invocation-count differences, assuming the two Mixin targets attach successfully. Verify nonzero calls before interpreting the result. All timings are CPU wall-time estimates, not GPU time.
+
+
+### AO face initialization decomposition
+
+The next profiling pass separates the cache-backed data path from the remaining AO-face calculations:
+
+- `aoCacheGet`: sampled time in `ArrayLightDataCache.get(int, int, int)`, including array-index calculation, cached-word lookup, and cache-miss computation.
+- `aoCacheCompute`: sampled time in `LightDataAccess.compute(int, int, int)`, which runs only when the packed light-data cache misses. This includes Minecraft/LevelSlice block-state, opacity, emission, light, and shade-brightness access. It is nested inside `aoCacheGet`.
+- `aoInitOther`: residual estimate calculated as `aoFaceInitLightData - aoCacheGet - aoCornerBrightness`. It represents the remaining unpacking, AO averaging, branch logic, and method overhead; because the component timings use independent 1-in-16 sampling, treat this residual as an estimate rather than an exact exclusive measurement.
+- `aoFaceInitLightData`: unchanged parent timing for the complete cache-miss initialization.
+- `aoCornerBrightness`: unchanged nested four-corner lightmap normalization/emissive calculation.
+
+Do not add `aoCacheCompute` to `aoCacheGet`, or add `aoCacheGet` and `aoCornerBrightness` to `aoFaceInitLightData`; all are nested. `aoInitOther` is intended to approximate the exclusive remainder. These probes use the same opt-in 1-in-16 sampling policy and report actual invocation counts separately from scaled duration estimates. The cache-compute stage is especially important: a high value means Minecraft data resolution on cache misses dominates, which should remain Java-side rather than being moved wholesale into Rust.
