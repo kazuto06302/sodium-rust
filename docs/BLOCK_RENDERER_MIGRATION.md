@@ -199,12 +199,26 @@ Start profiling before entering an unloaded area or triggering a controlled chun
 
 Each stage reports sample count, average, median, P95, and maximum. The hot path uses fixed-capacity sample arrays and aggregate counters; it does not emit per-task log messages. Percentiles use the first 65,536 recorded samples per stage; average and maximum continue to include all samples.
 
+### Detailed worker phase profiling
+
+The second profiling pass adds per-task aggregates inside the two largest phases. Repeated method calls are accumulated on the worker thread and emitted as one sample per successfully completed chunk task, avoiding a sample-array write for every block or mesh pass.
+
+Additional stages:
+
+- `blockModel`: total time spent in Sodium `BlockRenderer.renderModel` calls for one chunk section. Includes model emission, culling, tint, lighting/AO, material selection, and quad buffering performed by that method.
+- `fluidRender`: total time spent in Fabric Sodium's `FluidRendererImpl.render` calls for one section. Includes Fabric fluid-handler dispatch and the selected fluid renderer path.
+- `blockScanOther`: residual calculated as `blockRender - blockModel - fluidRender`. It includes the 4096-position scan, block-state and model lookup, block-entity handling, occlusion graph updates, loop/control overhead, and any work not covered by the two method probes. Small negative residuals are clamped to zero.
+- `meshConsolidation`: accumulated time in `ChunkBuildBuffers.createMesh` and `createModifiedTranslucentMesh`, including per-pass buffer merging and final native-buffer allocation/copy.
+- `meshFinalizeOther`: residual calculated as `meshFinalize - meshConsolidation`. It includes visible-face selection, render-pass bookkeeping, occlusion output, `ChunkBuildOutput` construction, and translucent index-buffer generation.
+
+The original `blockRender` and `meshFinalize` samples remain available as parent totals. Do not add a parent total to its sub-stages when calculating total cost. The residual stages are useful for locating the remaining work but are not direct measurements of one individual Sodium method.
+
 ### Current limitations
 
 - Queue wait time is not measured yet. Sodium's task creation frame is not a nanosecond timestamp, so it cannot be used as queue latency.
-- The broad `meshExecute` sample does not yet separate block scanning/model emission, translucent sorting, and mesh consolidation. A later pass should add narrower probes only if this first profile shows a meaningful hotspot.
-- `mainResult` measures CPU-side result processing, not GPU execution or frame time.
-- No per-block/per-quad counters are collected in this first pass.
-- Only completed/normal-return executions are recorded by the worker mixin; an exception that escapes the target method will not produce a duration sample.
+- `taskPrepare` and `mainResult` remain at zero because the manager mixin was disabled after it caused a world-entry crash. Do not re-enable it without a separate safe implementation.
+- `mainResult`, when later measured safely, would represent CPU-side result processing, not GPU execution or frame time.
+- The detailed model/fluid/consolidation probes are opt-in and add a small timing cost around each measured method call. Compare repeated runs and treat very small differences cautiously.
+- Only normally completed worker tasks produce per-task samples. A task that exits through cancellation or an exception before the normal return may not contribute a complete sample.
 
 Use the same world, camera path, render distance, graphics settings, and workload across repeated runs. Record cold chunk loading separately from block-update rebuilds. Do not compare only FPS; compare stage distributions and task counts, and keep the mod/resource-pack/shader configuration fixed.
