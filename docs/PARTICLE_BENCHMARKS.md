@@ -202,3 +202,100 @@ The Rust render profile additionally reports:
 - `transferOtherAvg`: the part of `uploadDrawsToBuffersAvg` not accounted for by the measured write/copy calls.
 
 These are CPU wall-clock timings, not GPU execution timestamps. Pool acquisition is measured over the full `StagedVertexBuffer.upload()` call and can occur outside `uploadDrawsToBuffers`, so it is reported separately and must not be subtracted from that method's time. The new instrumentation is diagnostic only; it does not change buffer allocation or transfer behavior.
+
+
+## Aligned Java/Rust renderer profile — 2026-12-14
+
+Collected with `/sodiumrust benchmark count 10000 compare` on Minecraft 26.3, branch `26.3`.
+
+### Conditions
+
+- Java ParticleEngine renderer: 10,000 particles.
+- Rust custom renderer: 10,000 particles.
+- Both profilers: 60 warm-up frames followed by 120 measured frames.
+- Java and Rust render simultaneously in the same scene (20,000 particles total).
+- Values below are CPU-side phase timings. They are not GPU execution times or FPS measurements.
+
+### Java vs Rust
+
+| Metric | Java (ms) | Rust (ms) | Rust reduction |
+|---|---:|---:|---:|
+| Average | 4.1521 | 1.5248 | 63.3% |
+| Median | 4.0320 | 1.4835 | 63.2% |
+| P95 | 4.9726 | 1.8545 | 62.7% |
+| Maximum | 6.0036 | 2.7865 | 53.6% |
+
+Rust's measured average was approximately 2.72x lower than Java's. This is a comparison of the profiled CPU phase sums, not a claim of a 2.72x FPS increase. The phase scopes are aligned as corresponding renderer-work sums, but are not identical call paths:
+
+- Java total = Extract + PrepareGroup + FinishPrepare + ExecuteGroup. BuildLayer is a diagnostic subset of PrepareGroup and is not added again.
+- Rust total = Snapshot + Geometry Compute + Vertex Write + Finalize + Transfer + Upload Other + Submit.
+
+### Rust phase breakdown
+
+Rust measured total average: **1.5248 ms**.
+
+| Phase | Average (ms) | Share of measured total |
+|---|---:|---:|
+| Snapshot | 0.1322 | 8.7% |
+| Geometry Compute | 0.2838 | 18.6% |
+| Vertex Write | 0.5443 | 35.7% |
+| Finalize | 0.0042 | 0.3% |
+| Transfer | 0.5221 | 34.2% |
+| Upload Other | 0.0036 | 0.2% |
+| Submit | 0.0345 | 2.3% |
+| **Measured total** | **1.5248** | **100.0%** |
+
+Percentages are rounded and calculated from phase averages divided by the measured-total average.
+
+### Rust phase distribution
+
+| Phase | Median (ms) | P95 (ms) | Maximum (ms) |
+|---|---:|---:|---:|
+| Snapshot | 0.1219 | 0.1881 | 0.2925 |
+| Geometry Compute | 0.2638 | 0.3734 | 0.7494 |
+| Vertex Write | 0.5194 | 0.6736 | 1.0406 |
+| Finalize | 0.0034 | 0.0066 | 0.0316 |
+| Transfer | 0.5121 | 0.6427 | 0.8947 |
+| Submit | 0.0304 | 0.0523 | 0.1028 |
+| **Measured total** | **1.4835** | **1.8545** | **2.7865** |
+
+### Transfer diagnostics
+
+| Diagnostic | Average (ms) |
+|---|---:|
+| copyToBuffer | 0.1220 |
+| stagingMap | 0.0040 |
+| vertexStagingCopy | 0.0946 |
+| sortedIndexWrite | 0.2021 |
+| encoderCreate | 0.0003 |
+| Upload Other | 0.0036 |
+
+These diagnostic subphases are nested or cover related parts of the upload path; do not add them together as independent costs or add them again to the measured total.
+
+- Buffer pool: 360 acquisitions, 360 reuses, **100.0% reuse rate**.
+- Vertex staging bytes: 131,250 KB across the 120 measured frames.
+- Encoder create / staging map / vertex staging copy / sorted index write: 120 calls each.
+- copyToBuffer: 240 calls; writeToBuffer: 0 calls.
+
+### Interpretation and optimization baseline
+
+- Vertex Write is the largest measured Rust phase at **0.5443 ms (35.7%)**.
+- Transfer is close behind at **0.5221 ms (34.2%)**.
+- Together they account for approximately **69.9%** of Rust's measured CPU phase time.
+- Geometry Compute accounts for 18.6%; Snapshot accounts for 8.7%.
+- Buffer-pool reuse is already 100%, so pool reuse is not a current optimization target.
+- The next investigation is Vertex Write: inspect per-vertex API calls, repeated attribute conversion/setting, array access and temporary allocations. Preserve vertex count, visual output, Minecraft's standard RenderPipeline, and Iris/Sodium compatibility.
+- No optimization is justified by this single profile alone; use these values as the before-change baseline and re-run the same workload after each isolated change.
+- GPU execution and FPS were not measured by this profile.
+
+### Baseline values for follow-up comparisons
+
+| Metric | Baseline |
+|---|---:|
+| Particle count per renderer | 10,000 |
+| Warm-up / measured frames | 60 / 120 |
+| Rust measured total average | 1.5248 ms |
+| Rust Vertex Write average | 0.5443 ms |
+| Rust Transfer average | 0.5221 ms |
+| Rust Geometry Compute average | 0.2838 ms |
+| Java measured total average | 4.1521 ms |
