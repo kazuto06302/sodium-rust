@@ -93,7 +93,13 @@ public final class BlockRenderProfiler {
             maxValue.reset();
         }
 
-        private void recordValue(long value) {\n            if (value < 0L) return;\n            valueTotal.add(value);\n            maxValue.accumulate(value);\n        }\n\n        private void recordInvocations(int count) {
+        private void recordValue(long value) {
+            if (value < 0L) return;
+            valueTotal.add(value);
+            maxValue.accumulate(value);
+        }
+
+        private void recordInvocations(int count) {
             if (count > 0) invocationCount.add(count);
         }
 
@@ -109,7 +115,8 @@ public final class BlockRenderProfiler {
 
         private String format() {
             int count = sampleCount.get();
-            if (count == 0) return label + ": samples=0, calls=" + invocationCount.sum()\n                    + (valueTotal.sum() > 0L ? String.format(java.util.Locale.ROOT, ", valueTotal=%d, valueMax=%d", valueTotal.sum(), maxValue.get()) : "");
+            if (count == 0) return label + ": samples=0, calls=" + invocationCount.sum()
+                    + (valueTotal.sum() > 0L ? String.format(java.util.Locale.ROOT, ", valueTotal=%d, valueMax=%d", valueTotal.sum(), maxValue.get()) : "");
             int stored = Math.min(count, SAMPLE_CAPACITY);
             long[] sorted = Arrays.copyOf(samples, stored);
             Arrays.sort(sorted);
@@ -120,7 +127,8 @@ public final class BlockRenderProfiler {
                     label, count, stored, invocationCount.sum(),
                     totalNanos.sum() / (double) count / 1_000_000.0,
                     median / 1_000_000.0, p95 / 1_000_000.0,
-                    maxNanos.get() / 1_000_000.0)\n                    + (valueTotal.sum() > 0L ? String.format(java.util.Locale.ROOT, ", valueTotal=%d, valueMax=%d", valueTotal.sum(), maxValue.get()) : "");
+                    maxNanos.get() / 1_000_000.0)
+                    + (valueTotal.sum() > 0L ? String.format(java.util.Locale.ROOT, ", valueTotal=%d, valueMax=%d", valueTotal.sum(), maxValue.get()) : "");
         }
     }
 
@@ -222,7 +230,9 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.VERTEX_BUFFER_PUSH, timing);
         recordSampledAccumulated(Stage.VERTEX_ENCODER_WRITE, timing);
         recordSampledAccumulated(Stage.VERTEX_BUFFER_CAPACITY_CHECK, timing);
-        recordSampledAccumulated(Stage.VERTEX_BUFFER_REALLOCATE, timing);\n        recordSampledAccumulated(Stage.VERTEX_BUFFER_INITIAL_RESET, timing);\n        recordSampledAccumulated(Stage.VERTEX_BUFFER_GROW, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_REALLOCATE, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_INITIAL_RESET, timing);
+        recordSampledAccumulated(Stage.VERTEX_BUFFER_GROW, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_CALCULATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_FLAT_CALCULATE, timing);
         recordSampledAccumulated(Stage.LIGHT_PIPELINE_SMOOTH_CALCULATE, timing);
@@ -289,7 +299,13 @@ public final class BlockRenderProfiler {
         stage.record(estimateSampledNanos(stage, timing));
     }
 
-    public static void recordMetric(Stage stage, long value) {\n        if (!enabled) return;\n        stage.recordInvocations(1);\n        stage.recordValue(value);\n    }\n\n    public static void begin(Stage stage) {
+    public static void recordMetric(Stage stage, long value) {
+        if (!enabled) return;
+        stage.recordInvocations(1);
+        stage.recordValue(value);
+    }
+
+    public static void begin(Stage stage) {
         if (!enabled) return;
         TASK_TIMING.get().starts[stage.ordinal()] = System.nanoTime();
     }
