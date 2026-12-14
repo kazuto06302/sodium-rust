@@ -109,7 +109,7 @@ public final class BlockRenderProfiler {
 
         private String format() {
             int count = sampleCount.get();
-            if (count == 0) return label + ": samples=0, calls=" + invocationCount.sum();
+            if (count == 0) return label + ": samples=0, calls=" + invocationCount.sum()\n                    + (valueTotal.sum() > 0L ? String.format(java.util.Locale.ROOT, ", valueTotal=%d, valueMax=%d", valueTotal.sum(), maxValue.get()) : "");
             int stored = Math.min(count, SAMPLE_CAPACITY);
             long[] sorted = Arrays.copyOf(samples, stored);
             Arrays.sort(sorted);
