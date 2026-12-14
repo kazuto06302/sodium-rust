@@ -14,7 +14,7 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 /**
  * Opt-in aggregate profiler for Sodium's chunk rebuild pipeline.
- * The hot path writes into fixed-size sample arrays; it does not log or allocate per task.
+ * The hot path uses thread-local timing state and fixed-size sample arrays.
  */
 public final class BlockRenderProfiler {
     private static final int SAMPLE_CAPACITY = 65_536;
@@ -25,9 +25,14 @@ public final class BlockRenderProfiler {
         MESH_EXECUTE("meshExecute"),
         MAIN_RESULT("mainResult"),
         BLOCK_RENDER("blockRender"),
+        BLOCK_MODEL("blockModel"),
+        FLUID_RENDER("fluidRender"),
+        BLOCK_SCAN_OTHER("blockScanOther"),
         MESH_APPENDERS("meshAppenders"),
         TRANSLUCENCY_SORTING("translucencySorting"),
-        MESH_FINALIZE("meshFinalize");
+        MESH_FINALIZE("meshFinalize"),
+        MESH_CONSOLIDATION("meshConsolidation"),
+        MESH_FINALIZE_OTHER("meshFinalizeOther");
 
         private final String label;
         private final AtomicInteger sampleCount = new AtomicInteger();
@@ -72,8 +77,15 @@ public final class BlockRenderProfiler {
         }
     }
 
-    private static final ThreadLocal<long[]> START_TIMES =
-            ThreadLocal.withInitial(() -> new long[Stage.values().length]);
+    private static final class TaskTiming {
+        private final long[] starts = new long[Stage.values().length];
+        private final long[] accumulated = new long[Stage.values().length];
+        private long blockRenderNanos;
+        private long meshFinalizeNanos;
+    }
+
+    private static final ThreadLocal<TaskTiming> TASK_TIMING =
+            ThreadLocal.withInitial(TaskTiming::new);
 
     private BlockRenderProfiler() {}
 
@@ -125,17 +137,74 @@ public final class BlockRenderProfiler {
         return enabled;
     }
 
+    /** Starts a new task-local measurement window. Called at execute() HEAD. */
+    public static void beginTask() {
+        if (!enabled) return;
+        TaskTiming timing = TASK_TIMING.get();
+        Arrays.fill(timing.starts, 0L);
+        Arrays.fill(timing.accumulated, 0L);
+        timing.blockRenderNanos = 0L;
+        timing.meshFinalizeNanos = 0L;
+        begin(Stage.MESH_EXECUTE);
+    }
+
+    /** Records per-call timings as one sample per completed chunk task. */
+    public static void finishTask() {
+        if (!enabled) return;
+        end(Stage.MESH_EXECUTE);
+
+        TaskTiming timing = TASK_TIMING.get();
+        recordAccumulated(Stage.BLOCK_MODEL, timing);
+        recordAccumulated(Stage.FLUID_RENDER, timing);
+        recordAccumulated(Stage.MESH_CONSOLIDATION, timing);
+
+        long blockOther = timing.blockRenderNanos
+                - timing.accumulated[Stage.BLOCK_MODEL.ordinal()]
+                - timing.accumulated[Stage.FLUID_RENDER.ordinal()];
+        Stage.BLOCK_SCAN_OTHER.record(Math.max(0L, blockOther));
+
+        long finalizeOther = timing.meshFinalizeNanos
+                - timing.accumulated[Stage.MESH_CONSOLIDATION.ordinal()];
+        Stage.MESH_FINALIZE_OTHER.record(Math.max(0L, finalizeOther));
+    }
+
+    private static void recordAccumulated(Stage stage, TaskTiming timing) {
+        timing = timing == null ? TASK_TIMING.get() : timing;
+        stage.record(timing.accumulated[stage.ordinal()]);
+    }
+
     public static void begin(Stage stage) {
         if (!enabled) return;
-        START_TIMES.get()[stage.ordinal()] = System.nanoTime();
+        TASK_TIMING.get().starts[stage.ordinal()] = System.nanoTime();
     }
 
     public static void end(Stage stage) {
         if (!enabled) return;
-        long[] starts = START_TIMES.get();
-        long start = starts[stage.ordinal()];
-        starts[stage.ordinal()] = 0L;
-        if (start != 0L) stage.record(System.nanoTime() - start);
+        TaskTiming timing = TASK_TIMING.get();
+        int index = stage.ordinal();
+        long start = timing.starts[index];
+        timing.starts[index] = 0L;
+        if (start == 0L) return;
+
+        long elapsed = System.nanoTime() - start;
+        stage.record(elapsed);
+        if (stage == Stage.BLOCK_RENDER) timing.blockRenderNanos = elapsed;
+        if (stage == Stage.MESH_FINALIZE) timing.meshFinalizeNanos = elapsed;
+    }
+
+    /** Adds a repeated method's elapsed time to the current chunk task. */
+    public static void beginAccumulated(Stage stage) {
+        if (!enabled) return;
+        TASK_TIMING.get().starts[stage.ordinal()] = System.nanoTime();
+    }
+
+    public static void endAccumulated(Stage stage) {
+        if (!enabled) return;
+        TaskTiming timing = TASK_TIMING.get();
+        int index = stage.ordinal();
+        long start = timing.starts[index];
+        timing.starts[index] = 0L;
+        if (start != 0L) timing.accumulated[index] += System.nanoTime() - start;
     }
 
     public static void report() {
@@ -144,7 +213,8 @@ public final class BlockRenderProfiler {
         for (Stage stage : Stage.values()) {
             SodiumRustClient.LOGGER.info(stage.format());
         }
-        SodiumRustClient.LOGGER.info("Note: meshExecute is worker-thread CPU wall time; mainResult is main-thread result processing, not GPU execution time.");
+        SodiumRustClient.LOGGER.info("Note: meshExecute is worker-thread CPU wall time; phase timings are CPU wall time, not GPU execution time.");
+        SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize - meshConsolidation.");
         SodiumRustClient.LOGGER.info("================================================");
     }
 }
