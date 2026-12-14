@@ -40,6 +40,10 @@ public final class BlockRenderProfiler {
         LIGHT_SMOOTH_PARALLEL("lightSmoothParallel"),
         LIGHT_SMOOTH_NON_PARALLEL("lightSmoothNonParallel"),
         LIGHT_SMOOTH_IRREGULAR("lightSmoothIrregular"),
+        AO_FACE_CACHE_LOOKUP("aoFaceCacheLookup"),
+        AO_FACE_CACHE_HIT("aoFaceCacheHit"),
+        AO_FACE_INIT_LIGHT_DATA("aoFaceInitLightData"),
+        AO_CORNER_BRIGHTNESS("aoCornerBrightness"),
         LIGHT_VERTEX_APPLY("lightVertexApply"),
         COLOR_PROVIDER_GET("colorProviderGet"),
         COLOR_VERTEX_MULTIPLY("colorVertexMultiply"),
@@ -89,7 +93,7 @@ public final class BlockRenderProfiler {
 
         private String format() {
             int count = sampleCount.get();
-            if (count == 0) return label + ": samples=0";
+            if (count == 0) return label + ": samples=0, calls=" + invocationCount.sum();
             int stored = Math.min(count, SAMPLE_CAPACITY);
             long[] sorted = Arrays.copyOf(samples, stored);
             Arrays.sort(sorted);
@@ -206,6 +210,12 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.LIGHT_SMOOTH_PARALLEL, timing);
         recordSampledAccumulated(Stage.LIGHT_SMOOTH_NON_PARALLEL, timing);
         recordSampledAccumulated(Stage.LIGHT_SMOOTH_IRREGULAR, timing);
+        recordSampledAccumulated(Stage.AO_FACE_CACHE_LOOKUP, timing);
+        recordSampledAccumulated(Stage.AO_FACE_INIT_LIGHT_DATA, timing);
+        recordSampledAccumulated(Stage.AO_CORNER_BRIGHTNESS, timing);
+        Stage.AO_FACE_CACHE_HIT.recordInvocations(Math.max(0,
+                timing.sampledCalls[Stage.AO_FACE_CACHE_LOOKUP.ordinal()]
+                        - timing.sampledCalls[Stage.AO_FACE_INIT_LIGHT_DATA.ordinal()]));
         recordSampledAccumulated(Stage.LIGHT_VERTEX_APPLY, timing);
         recordSampledAccumulated(Stage.COLOR_PROVIDER_GET, timing);
         recordSampledAccumulated(Stage.COLOR_VERTEX_MULTIPLY, timing);
