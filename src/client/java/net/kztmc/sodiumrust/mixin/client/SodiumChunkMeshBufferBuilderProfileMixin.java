@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class SodiumChunkMeshBufferBuilderProfileMixin {
     @Shadow @Final private int stride;
     @Shadow @Final private int initialCapacity;
+    @Shadow private int vertexCapacity;
 
     @Inject(method = "start(I)V", at = @At("HEAD"), remap = false, require = 0)
     private void sodiumRust$beginBufferStart(int sectionIndex, CallbackInfo ci) {
@@ -74,8 +75,8 @@ public abstract class SodiumChunkMeshBufferBuilderProfileMixin {
     @Inject(method = "grow(I)V", at = @At("HEAD"), remap = false, require = 0)
     private void sodiumRust$beginGrow(int vertexCount, CallbackInfo ci) {
         BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.VERTEX_BUFFER_GROW);
-        long requestedCapacity = Math.max((long) this.vertexCapacity() * 2L,
-                (long) this.vertexCapacity() + vertexCount);
+        long requestedCapacity = Math.max((long) this.vertexCapacity * 2L,
+                (long) this.vertexCapacity + vertexCount);
         BlockRenderProfiler.recordMetric(BlockRenderProfiler.Stage.VERTEX_BUFFER_GROW_BYTES,
                 requestedCapacity * this.stride);
     }
@@ -94,7 +95,4 @@ public abstract class SodiumChunkMeshBufferBuilderProfileMixin {
     private void sodiumRust$endReallocate(int vertexCount, CallbackInfo ci) {
         BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.VERTEX_BUFFER_REALLOCATE);
     }
-
-    @Shadow
-    protected abstract int vertexCapacity();
 }
