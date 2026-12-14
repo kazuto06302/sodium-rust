@@ -23,7 +23,11 @@ public final class BlockRenderProfiler {
     public enum Stage {
         TASK_PREPARE("taskPrepare"),
         MESH_EXECUTE("meshExecute"),
-        MAIN_RESULT("mainResult");
+        MAIN_RESULT("mainResult"),
+        BLOCK_RENDER("blockRender"),
+        MESH_APPENDERS("meshAppenders"),
+        TRANSLUCENCY_SORTING("translucencySorting"),
+        MESH_FINALIZE("meshFinalize");
 
         private final String label;
         private final AtomicInteger sampleCount = new AtomicInteger();
