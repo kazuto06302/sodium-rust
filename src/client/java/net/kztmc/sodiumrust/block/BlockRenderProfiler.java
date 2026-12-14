@@ -32,6 +32,10 @@ public final class BlockRenderProfiler {
         SHADE_QUAD("shadeQuad"),
         TINT_QUAD("tintQuad"),
         BUFFER_QUAD("bufferQuad"),
+        LIGHT_PIPELINE_CALCULATE("lightPipelineCalculate"),
+        LIGHT_VERTEX_APPLY("lightVertexApply"),
+        COLOR_PROVIDER_GET("colorProviderGet"),
+        COLOR_VERTEX_MULTIPLY("colorVertexMultiply"),
         FLUID_RENDER("fluidRender"),
         BLOCK_SCAN_OTHER("blockScanOther"),
         MESH_APPENDERS("meshAppenders"),
@@ -181,6 +185,10 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.SHADE_QUAD, timing);
         recordSampledAccumulated(Stage.TINT_QUAD, timing);
         recordSampledAccumulated(Stage.BUFFER_QUAD, timing);
+        recordSampledAccumulated(Stage.LIGHT_PIPELINE_CALCULATE, timing);
+        recordSampledAccumulated(Stage.LIGHT_VERTEX_APPLY, timing);
+        recordSampledAccumulated(Stage.COLOR_PROVIDER_GET, timing);
+        recordSampledAccumulated(Stage.COLOR_VERTEX_MULTIPLY, timing);
         recordAccumulated(Stage.FLUID_RENDER, timing);
 
         if (timing.blockRenderNanos > 0L) {
@@ -291,6 +299,7 @@ public final class BlockRenderProfiler {
         SodiumRustClient.LOGGER.info("Note: meshExecute is worker-thread CPU wall time; phase timings are CPU wall time, not GPU execution time.");
         SodiumRustClient.LOGGER.info("Hot-path stages use 1-in-{} sampling with scaled estimates.", HOT_PATH_SAMPLE_INTERVAL);
         SodiumRustClient.LOGGER.info("Hot-path stages overlap and are inclusive; do not sum them. modelPartEmit includes nested quad processing.");
+        SodiumRustClient.LOGGER.info("shadeQuad contains lightPipelineCalculate and lightVertexApply; tintQuad contains colorProviderGet and colorVertexMultiply. These detail stages are sampled estimates.");
         SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize minus measured finalization sub-stages.");
         SodiumRustClient.LOGGER.info("================================================");
     }
