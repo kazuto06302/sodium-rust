@@ -91,6 +91,8 @@ public final class BlockRenderProfiler {
         private final long[] starts = new long[Stage.values().length];
         private final long[] accumulated = new long[Stage.values().length];
         private final int[] sampledCalls = new int[Stage.values().length];
+        private final int[] sampledCount = new int[Stage.values().length];
+        private final long[] sampledNanos = new long[Stage.values().length];
         private final boolean[] sampledActive = new boolean[Stage.values().length];
         private long blockRenderNanos;
         private long meshFinalizeNanos;
@@ -156,6 +158,8 @@ public final class BlockRenderProfiler {
         Arrays.fill(timing.starts, 0L);
         Arrays.fill(timing.accumulated, 0L);
         Arrays.fill(timing.sampledCalls, 0);
+        Arrays.fill(timing.sampledCount, 0);
+        Arrays.fill(timing.sampledNanos, 0L);
         Arrays.fill(timing.sampledActive, false);
         timing.blockRenderNanos = 0L;
         timing.meshFinalizeNanos = 0L;
@@ -173,10 +177,10 @@ public final class BlockRenderProfiler {
         TaskTiming timing = TASK_TIMING.get();
         recordAccumulated(Stage.BLOCK_MODEL, timing);
         recordAccumulated(Stage.MODEL_PART_EMIT, timing);
-        recordAccumulated(Stage.PROCESS_QUAD, timing);
-        recordAccumulated(Stage.SHADE_QUAD, timing);
-        recordAccumulated(Stage.TINT_QUAD, timing);
-        recordAccumulated(Stage.BUFFER_QUAD, timing);
+        recordSampledAccumulated(Stage.PROCESS_QUAD, timing);
+        recordSampledAccumulated(Stage.SHADE_QUAD, timing);
+        recordSampledAccumulated(Stage.TINT_QUAD, timing);
+        recordSampledAccumulated(Stage.BUFFER_QUAD, timing);
         recordAccumulated(Stage.FLUID_RENDER, timing);
 
         if (timing.blockRenderNanos > 0L) {
@@ -205,6 +209,17 @@ public final class BlockRenderProfiler {
 
     private static void recordAccumulated(Stage stage, TaskTiming timing) {
         stage.record(timing.accumulated[stage.ordinal()]);
+    }
+
+    private static void recordSampledAccumulated(Stage stage, TaskTiming timing) {
+        int index = stage.ordinal();
+        int sampled = timing.sampledCount[index];
+        int calls = timing.sampledCalls[index];
+        if (sampled == 0 || calls == 0) {
+            stage.record(0L);
+            return;
+        }
+        stage.record((long) (timing.sampledNanos[index] * (calls / (double) sampled)));
     }
 
     public static void begin(Stage stage) {
@@ -255,14 +270,15 @@ public final class BlockRenderProfiler {
         }
     }
 
-    /** Adds a scaled sample to estimate total time without timing every quad. */
+    /** Stores a sampled duration; the per-task estimate is scaled by actual call/sample counts. */
     public static void endSampledAccumulated(Stage stage) {
         if (!enabled) return;
         TaskTiming timing = TASK_TIMING.get();
         int index = stage.ordinal();
         if (!timing.sampledActive[index]) return;
         timing.sampledActive[index] = false;
-        timing.accumulated[index] += (System.nanoTime() - timing.starts[index]) * HOT_PATH_SAMPLE_INTERVAL;
+        timing.sampledNanos[index] += System.nanoTime() - timing.starts[index];
+        timing.sampledCount[index]++;
         timing.starts[index] = 0L;
     }
 
