@@ -159,16 +159,21 @@ public final class BlockRenderProfiler {
         TaskTiming timing = TASK_TIMING.get();
         recordAccumulated(Stage.BLOCK_MODEL, timing);
         recordAccumulated(Stage.FLUID_RENDER, timing);
-        recordAccumulated(Stage.MESH_CONSOLIDATION, timing);
 
-        long blockOther = timing.blockRenderNanos
-                - timing.accumulated[Stage.BLOCK_MODEL.ordinal()]
-                - timing.accumulated[Stage.FLUID_RENDER.ordinal()];
-        Stage.BLOCK_SCAN_OTHER.record(Math.max(0L, blockOther));
+        if (timing.blockRenderNanos > 0L) {
+            long blockOther = timing.blockRenderNanos
+                    - timing.accumulated[Stage.BLOCK_MODEL.ordinal()]
+                    - timing.accumulated[Stage.FLUID_RENDER.ordinal()];
+            Stage.BLOCK_SCAN_OTHER.record(Math.max(0L, blockOther));
+        }
 
-        long finalizeOther = timing.meshFinalizeNanos
-                - timing.accumulated[Stage.MESH_CONSOLIDATION.ordinal()];
-        Stage.MESH_FINALIZE_OTHER.record(Math.max(0L, finalizeOther));
+        // Only tasks which reached Sodium's final meshing phase contribute these samples.
+        if (timing.meshFinalizeNanos > 0L) {
+            recordAccumulated(Stage.MESH_CONSOLIDATION, timing);
+            long finalizeOther = timing.meshFinalizeNanos
+                    - timing.accumulated[Stage.MESH_CONSOLIDATION.ordinal()];
+            Stage.MESH_FINALIZE_OTHER.record(Math.max(0L, finalizeOther));
+        }
     }
 
     private static void recordAccumulated(Stage stage, TaskTiming timing) {
