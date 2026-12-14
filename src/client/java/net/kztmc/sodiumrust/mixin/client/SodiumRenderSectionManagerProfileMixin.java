@@ -11,22 +11,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager", remap = false)
 public abstract class SodiumRenderSectionManagerProfileMixin {
     @Inject(method = "createRebuildTask", at = @At("HEAD"), remap = false)
-    private void sodiumRust$beginSliceCapture(CallbackInfo ci) {
+    private void sodiumRust$beginTaskPreparation(CallbackInfo ci) {
         BlockRenderProfiler.begin(BlockRenderProfiler.Stage.TASK_PREPARE);
     }
 
     @Inject(method = "createRebuildTask", at = @At("RETURN"), remap = false)
-    private void sodiumRust$endSliceCapture(CallbackInfo ci) {
+    private void sodiumRust$endTaskPreparation(CallbackInfo ci) {
         BlockRenderProfiler.end(BlockRenderProfiler.Stage.TASK_PREPARE);
-    }
-
-    @Inject(method = "processChunkBuilds", at = @At("HEAD"), remap = false)
-    private void sodiumRust$beginMainResultProcessing(CallbackInfo ci) {
-        BlockRenderProfiler.begin(BlockRenderProfiler.Stage.MAIN_RESULT);
-    }
-
-    @Inject(method = "processChunkBuilds", at = @At("RETURN"), remap = false)
-    private void sodiumRust$endMainResultProcessing(CallbackInfo ci) {
-        BlockRenderProfiler.end(BlockRenderProfiler.Stage.MAIN_RESULT);
     }
 }
