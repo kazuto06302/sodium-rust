@@ -43,6 +43,9 @@ public final class BlockRenderProfiler {
         AO_FACE_CACHE_LOOKUP("aoFaceCacheLookup"),
         AO_FACE_CACHE_HIT("aoFaceCacheHit"),
         AO_FACE_INIT_LIGHT_DATA("aoFaceInitLightData"),
+        AO_CACHE_GET("aoCacheGet"),
+        AO_CACHE_COMPUTE("aoCacheCompute"),
+        AO_INIT_OTHER("aoInitOther"),
         AO_CORNER_BRIGHTNESS("aoCornerBrightness"),
         LIGHT_VERTEX_APPLY("lightVertexApply"),
         COLOR_PROVIDER_GET("colorProviderGet"),
@@ -212,7 +215,13 @@ public final class BlockRenderProfiler {
         recordSampledAccumulated(Stage.LIGHT_SMOOTH_IRREGULAR, timing);
         recordSampledAccumulated(Stage.AO_FACE_CACHE_LOOKUP, timing);
         recordSampledAccumulated(Stage.AO_FACE_INIT_LIGHT_DATA, timing);
+        recordSampledAccumulated(Stage.AO_CACHE_GET, timing);
+        recordSampledAccumulated(Stage.AO_CACHE_COMPUTE, timing);
         recordSampledAccumulated(Stage.AO_CORNER_BRIGHTNESS, timing);
+        long aoInitOther = estimateSampledNanos(Stage.AO_FACE_INIT_LIGHT_DATA, timing)
+                - estimateSampledNanos(Stage.AO_CACHE_GET, timing)
+                - estimateSampledNanos(Stage.AO_CORNER_BRIGHTNESS, timing);
+        Stage.AO_INIT_OTHER.record(Math.max(0L, aoInitOther));
         Stage.AO_FACE_CACHE_HIT.recordInvocations(Math.max(0,
                 timing.sampledCalls[Stage.AO_FACE_CACHE_LOOKUP.ordinal()]
                         - timing.sampledCalls[Stage.AO_FACE_INIT_LIGHT_DATA.ordinal()]));
@@ -249,16 +258,17 @@ public final class BlockRenderProfiler {
         stage.record(timing.accumulated[stage.ordinal()]);
     }
 
-    private static void recordSampledAccumulated(Stage stage, TaskTiming timing) {
+    private static long estimateSampledNanos(Stage stage, TaskTiming timing) {
         int index = stage.ordinal();
         int sampled = timing.sampledCount[index];
         int calls = timing.sampledCalls[index];
-        stage.recordInvocations(calls);
-        if (sampled == 0 || calls == 0) {
-            stage.record(0L);
-            return;
-        }
-        stage.record((long) (timing.sampledNanos[index] * (calls / (double) sampled)));
+        if (sampled == 0 || calls == 0) return 0L;
+        return (long) (timing.sampledNanos[index] * (calls / (double) sampled));
+    }
+
+    private static void recordSampledAccumulated(Stage stage, TaskTiming timing) {
+        stage.recordInvocations(timing.sampledCalls[stage.ordinal()]);
+        stage.record(estimateSampledNanos(stage, timing));
     }
 
     public static void begin(Stage stage) {
@@ -331,6 +341,7 @@ public final class BlockRenderProfiler {
         SodiumRustClient.LOGGER.info("Hot-path stages use 1-in-{} sampling with scaled estimates.", HOT_PATH_SAMPLE_INTERVAL);
         SodiumRustClient.LOGGER.info("Hot-path stages overlap and are inclusive; do not sum them. modelPartEmit includes nested quad processing.");
         SodiumRustClient.LOGGER.info("shadeQuad contains lightPipelineCalculate and lightVertexApply; tintQuad contains colorProviderGet and colorVertexMultiply. These detail stages are sampled estimates.");
+        SodiumRustClient.LOGGER.info("AO cache stages are nested: aoCacheGet includes aoCacheCompute; aoFaceInitLightData includes aoCacheGet and aoCornerBrightness. aoInitOther is a residual estimate.");
         SodiumRustClient.LOGGER.info("blockScanOther = blockRender - blockModel - fluidRender; meshFinalizeOther = meshFinalize minus measured finalization sub-stages.");
         SodiumRustClient.LOGGER.info("================================================");
     }
