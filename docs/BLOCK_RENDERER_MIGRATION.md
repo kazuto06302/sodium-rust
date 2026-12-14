@@ -222,6 +222,20 @@ The latest finalization pass further decomposes `meshFinalizeOther`:
 
 These probes identify several distinct finalization costs without adding hooks to the unsafe render-section-manager path. They are aggregated per worker task. The translucent index stage can be zero when the tested chunks do not require a fresh translucent index buffer.
 
+### BlockRenderer internal phase profiling
+
+The next profiling pass keeps the existing per-section `blockModel` total and adds internal inclusive timings:
+
+- `modelPartEmit`: `AbstractBlockRenderContext.bufferDefaultModel`, covering the vanilla baked-quad retrieval/emission loop and its nested quad processing.
+- `processQuad`: `BlockRenderer.processQuad`, including material selection, tint, lighting/shading, and buffer output.
+- `shadeQuad`: `AbstractBlockRenderContext.shadeQuad`, including the selected light pipeline calculation and lightmap/emissive handling.
+- `tintQuad`: `BlockRenderer.tintQuad`, including color-provider lookup/use and per-vertex tint multiplication.
+- `bufferQuad`: `BlockRenderer.bufferQuad`, including conversion into Sodium vertex records, translucent collection or vertex-buffer push, and sprite tracking.
+
+The per-quad methods are sampled at 1-in-16 invocations. Their measured durations are scaled by 16 to estimate aggregate per-section cost and reduce profiler overhead. These values are estimates, not exact totals. `modelPartEmit` is timed on every method call.
+
+These stages are nested and inclusive: `modelPartEmit` can include `processQuad`; `processQuad` includes `tintQuad`, `shadeQuad`, and `bufferQuad`. Do not add these values together. Compare them to identify which inner operation dominates, not as independent costs. The existing `blockModel` remains the authoritative total for the full `renderModel` call.
+
 ### Current limitations
 
 - Queue wait time is not measured yet. Sodium's task creation frame is not a nanosecond timestamp, so it cannot be used as queue latency.
