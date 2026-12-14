@@ -175,3 +175,36 @@ Do not double-count nested phases. Keep worker CPU time distinct from main-threa
 ### Current conclusion
 
 The strongest technically bounded candidate is the compact quad-to-vertex encoder, but it is already highly optimized and writes directly to native memory. There is no evidence yet that replacing it with Rust will improve end-to-end chunk rebuild time. First add profiling and identify whether model emission/shading, quad encoding, translucent processing, buffer consolidation, or upload is actually dominant. No block-rendering code was changed in this investigation.
+
+
+## Initial opt-in profiling instrumentation
+
+The first instrumentation pass is intentionally broad and does not change Sodium's rendering behavior. It targets the exact Sodium **0.9.4 for Minecraft 26.3** release source (tag commit `270e92a`), rather than the moving development branch.
+
+### Commands
+
+```text
+/sodiumrust block profile start
+/sodiumrust block profile stop
+/sodiumrust block profile report
+```
+
+Start profiling before entering an unloaded area or triggering a controlled chunk rebuild. Stop after enough tasks have completed. The report is written to the game log.
+
+### Timed stages
+
+- `taskPrepare`: main-thread `RenderSectionManager.createRebuildTask`; includes `LevelSlice.prepare`, task construction, and Sodium's task-estimation calls. It is not a pure snapshot-only measurement.
+- `meshExecute`: worker-thread wall time for the complete `ChunkBuilderMeshingTask.execute`. This includes block/model and fluid meshing, translucent preparation/sorting, mesh consolidation, and index generation performed in this method. These internal phases are not yet split out.
+- `mainResult`: main-thread `RenderSectionManager.processChunkBuilds`; includes completed-result processing/integration and result cleanup. It is not GPU execution time.
+
+Each stage reports sample count, average, median, P95, and maximum. The hot path uses fixed-capacity sample arrays and aggregate counters; it does not emit per-task log messages. Percentiles use the first 65,536 recorded samples per stage; average and maximum continue to include all samples.
+
+### Current limitations
+
+- Queue wait time is not measured yet. Sodium's task creation frame is not a nanosecond timestamp, so it cannot be used as queue latency.
+- The broad `meshExecute` sample does not yet separate block scanning/model emission, translucent sorting, and mesh consolidation. A later pass should add narrower probes only if this first profile shows a meaningful hotspot.
+- `mainResult` measures CPU-side result processing, not GPU execution or frame time.
+- No per-block/per-quad counters are collected in this first pass.
+- Only completed/normal-return executions are recorded by the worker mixin; an exception that escapes the target method will not produce a duration sample.
+
+Use the same world, camera path, render distance, graphics settings, and workload across repeated runs. Record cold chunk loading separately from block-update rebuilds. Do not compare only FPS; compare stage distributions and task counts, and keep the mod/resource-pack/shader configuration fixed.
