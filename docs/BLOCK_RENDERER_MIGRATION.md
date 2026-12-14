@@ -212,6 +212,15 @@ Additional stages:
 - `meshFinalizeOther`: residual calculated as `meshFinalize - meshConsolidation`. It includes visible-face selection, render-pass bookkeeping, occlusion output, `ChunkBuildOutput` construction, and translucent index-buffer generation.
 
 The original `blockRender` and `meshFinalize` samples remain available as parent totals. Do not add a parent total to its sub-stages when calculating total cost. The residual stages are useful for locating the remaining work but are not direct measurements of one individual Sodium method.
+The latest finalization pass further decomposes `meshFinalizeOther`:
+
+- `visibleFaceCalc`: `DefaultChunkRenderer.getVisibleFaces`.
+- `occlusionResolve`: `DirectionalVisGraph.resolve`.
+- `translucentIndexWrite`: `DynamicSorter.writeIndexBuffer`.
+- `outputConstruction`: `ChunkBuildOutput` constructor.
+- `meshFinalizeOther` is now the residual after subtracting those stages and `meshConsolidation` from `meshFinalize`.
+
+These probes identify several distinct finalization costs without adding hooks to the unsafe render-section-manager path. They are aggregated per worker task. The translucent index stage can be zero when the tested chunks do not require a fresh translucent index buffer.
 
 ### Current limitations
 
