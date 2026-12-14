@@ -59,59 +59,58 @@ public final class RustParticleClientRuntime {
     private static void registerCommands() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
                 dispatcher.register(literal("sodiumrust")
-                        .then(literal("benchmark")
-                                .then(literal("vanilla").executes(context ->
-                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA, DEFAULT_BATCH_SIZE)))
-                                .then(literal("rust").executes(context ->
-                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST, DEFAULT_BATCH_SIZE)))
-                                .then(literal("render").executes(context ->
-                                        startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER, DEFAULT_BATCH_SIZE)))
-                                .then(literal("compare").executes(context ->
-                                        startCompareRenderBenchmark(context.getSource().getClient(), DEFAULT_BATCH_SIZE)))
+                        .then(literal("particle")
                                 .then(literal("stop").executes(context -> {
                                     stopBenchmark();
-                                    context.getSource().sendFeedback(Component.literal("Sodium-Rust benchmark stopped."));
+                                    context.getSource().sendFeedback(Component.literal("Sodium-Rust particle test stopped."));
                                     return 1;
                                 }))
-                                .then(literal("count")
-                                        .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
+                                .then(literal("benchmark")
+                                        .then(literal("vanilla").executes(context ->
+                                                startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA, DEFAULT_BATCH_SIZE)))
+                                        .then(literal("rust").executes(context ->
+                                                startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST, DEFAULT_BATCH_SIZE)))
+                                        .then(literal("render").executes(context ->
+                                                startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER, DEFAULT_BATCH_SIZE)))
+                                        .then(literal("compare").executes(context ->
+                                                startCompareRenderBenchmark(context.getSource().getClient(), DEFAULT_BATCH_SIZE)))
+                                        .then(argument("count", IntegerArgumentType.integer(1, 100_000))
                                                 .then(literal("vanilla").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA,
-                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                                                IntegerArgumentType.getInteger(context, "count"))))
                                                 .then(literal("rust").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.RUST,
-                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                                                IntegerArgumentType.getInteger(context, "count"))))
                                                 .then(literal("render").executes(context ->
                                                         startBenchmark(context.getSource().getClient(), BenchmarkMode.JAVA_RENDER,
-                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                                                IntegerArgumentType.getInteger(context, "count"))))
                                                 .then(literal("compare").executes(context ->
                                                         startCompareRenderBenchmark(context.getSource().getClient(),
-                                                                IntegerArgumentType.getInteger(context, "particles"))))
+                                                                IntegerArgumentType.getInteger(context, "count"))))
                                         )
                                 )
-                        )
-                        .then(literal("renderer")
-                                .then(literal("test")
-                                        .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
-                                                .executes(context -> startRenderTest(
-                                                        context.getSource().getClient(),
-                                                        IntegerArgumentType.getInteger(context, "particles")
-                                                ))
+                                .then(literal("renderer")
+                                        .then(literal("test")
+                                                .then(argument("count", IntegerArgumentType.integer(1, 100_000))
+                                                        .executes(context -> startRenderTest(
+                                                                context.getSource().getClient(),
+                                                                IntegerArgumentType.getInteger(context, "count")
+                                                        ))
+                                                )
                                         )
-                                )
-                                .then(literal("provider")
-                                        .then(argument("particles", IntegerArgumentType.integer(1, 100_000))
-                                                .executes(context -> startProviderTest(
-                                                        context.getSource().getClient(),
-                                                        IntegerArgumentType.getInteger(context, "particles")
-                                                ))
+                                        .then(literal("provider")
+                                                .then(argument("count", IntegerArgumentType.integer(1, 100_000))
+                                                        .executes(context -> startProviderTest(
+                                                                context.getSource().getClient(),
+                                                                IntegerArgumentType.getInteger(context, "count")
+                                                        ))
+                                                )
                                         )
                                 )
                         )
                 )
         );
     }
-
     private static int startBenchmark(Minecraft client, BenchmarkMode mode, int count) {
         if (!SodiumRustClient.isRuntimeReady()) {
             client.player.sendOverlayMessage(Component.literal("Sodium-Rust native runtime is not ready."));
@@ -138,7 +137,7 @@ public final class RustParticleClientRuntime {
         } else if (mode == BenchmarkMode.JAVA_RENDER) {
             spawnJavaBatch(client, client.player, count, true);
             client.player.sendOverlayMessage(Component.literal(
-                    "Started static Java render baseline: " + count + " particles. They remain in view until /sodiumrust benchmark stop."
+                    "Started static Java render baseline: " + count + " particles. They remain in view until /sodiumrust particle stop."
             ));
         } else {
             spawnJavaBatch(client, client.player, count, false);
@@ -216,7 +215,7 @@ public final class RustParticleClientRuntime {
 
         client.player.sendOverlayMessage(Component.literal(
                 "Started parallel Java/Rust render comparison: " + count
-                        + " particles per renderer (20,000 total at default). Use /sodiumrust benchmark stop to finish."
+                        + " particles per renderer (20,000 total at default). Use /sodiumrust particle stop to finish."
         ));
         SodiumRustClient.LOGGER.info(
                 "Started parallel Java/Rust render comparison: javaParticles={}, rustParticles={}.",
@@ -265,7 +264,7 @@ public final class RustParticleClientRuntime {
         RustParticleEmitter.spawnBatch(client.level, data[0], data[1], data[2], sizes, colors, rotations, spriteIndices);
         client.player.sendOverlayMessage(Component.literal(
                 "Started experimental Rust renderer test: " + count
-                        + " particles with spawn-time sprites, sizes, colors, and rotations; use /sodiumrust benchmark stop to stop."
+                        + " particles with spawn-time sprites, sizes, colors, and rotations; use /sodiumrust particle stop to stop."
         ));
         SodiumRustClient.LOGGER.info("Started experimental Rust renderer test: count={}.", count);
         return 1;
