@@ -19,12 +19,12 @@ public abstract class SodiumChunkMeshingProfileMixin {
 
     @Inject(method = "execute", at = @At("HEAD"), remap = false)
     private void sodiumRust$beginMeshExecution(CallbackInfoReturnable<?> cir) {
-        BlockRenderProfiler.begin(BlockRenderProfiler.Stage.MESH_EXECUTE);
+        BlockRenderProfiler.beginTask();
     }
 
     @Inject(method = "execute", at = @At("RETURN"), remap = false)
     private void sodiumRust$endMeshExecution(CallbackInfoReturnable<?> cir) {
-        BlockRenderProfiler.end(BlockRenderProfiler.Stage.MESH_EXECUTE);
+        BlockRenderProfiler.finishTask();
     }
 
     // Sodium's own profiler section boundaries are used as phase markers.
