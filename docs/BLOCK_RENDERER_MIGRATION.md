@@ -311,3 +311,16 @@ This pass decomposes the existing `bufferQuad` cost without changing Sodium's en
 All these stages use deterministic 1-in-16 sampling and are accumulated per chunk task. They are nested: `vertexBufferPush` includes `vertexEncoderWrite` and `vertexBufferCapacityCheck`; `vertexBufferStart` and `vertexBufferCapacityCheck` may include `vertexBufferReallocate`. Do not sum nested stages. `bufferQuad` remains the parent stage and also includes quad-to-vertex record conversion, translucent collection, and sprite tracking, so its exclusive remainder can help identify work outside the buffer builder.
 
 The encoder timing is a measurement of the existing Java lambda, not evidence that Rust will be faster. If encoder time is small relative to `vertexBufferPush`, investigate buffer growth/allocation or other surrounding work. If `vertexBufferStart` or `vertexBufferReallocate` is material, inspect allocation churn before considering a language port. No vertex format, buffer lifecycle, or rendering behavior is changed by this instrumentation.
+
+
+### Native vertex-buffer reset versus growth profiling
+
+The follow-up pass separates the two distinct reasons Sodium calls `ChunkMeshBufferBuilder.reallocate`:
+
+- `vertexBufferInitialReset`: sampled duration of `start(int)`, which resets the builder for a new section and allocates/resizes to its configured initial capacity. This is not a capacity-overflow event.
+- `vertexBufferGrow`: sampled duration of `grow(int)`, which is reached only when `ensureCapacity` detects that the next quad will exceed the current vertex capacity.
+- `vertexBufferResetBytes`: total requested initial-buffer bytes across actual `start` calls, computed as `initialCapacity * stride`.
+- `vertexBufferGrowBytes`: total requested capacity bytes across actual `grow` calls, computed using Sodium's doubling rule `max(capacity * 2, capacity + requestedVertices) * stride`.
+- `vertexBufferReallocate`: unchanged aggregate time in the lower-level native-memory reallocation method, regardless of whether called by reset or growth.
+
+The reset/grow byte metrics are invocation totals, not allocations confirmed by the native allocator. `nmemRealloc` may extend or move an allocation; these counters report requested capacity, not bytes copied or physical allocation traffic. `vertexBufferStart` and `vertexBufferInitialReset` measure the same enclosing method window and must not be added. `vertexBufferGrow` is nested in `ensureCapacity` / `push`; do not add parent and child timings.
