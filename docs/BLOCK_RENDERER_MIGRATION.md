@@ -234,6 +234,14 @@ The next profiling pass keeps the existing per-section `blockModel` total and ad
 
 The per-quad methods are sampled at 1-in-16 invocations. The measured durations are averaged and scaled by the actual invocation count divided by the number of sampled calls, estimating aggregate per-section cost while reducing profiler overhead. These values are estimates, not exact totals. `modelPartEmit` is timed on every method call.
 
+A further detail pass separates the work inside shading and tinting. These detail stages use the same 1-in-16 sampled-call estimator and are recorded once per completed chunk task:
+- `lightPipelineCalculate`: the `LightPipeline.calculate` call inside `shadeQuad`; this is the AO/light sampling and interpolation path.
+- `lightVertexApply`: the remaining `shadeQuad` work after light calculation, including emissive handling and applying the resulting light values to quad vertices.
+- `colorProviderGet`: the `ColorProvider.getColors` call inside `tintQuad`; this includes the selected vanilla/platform color provider work.
+- `colorVertexMultiply`: individual `ColorMixer.mulComponentWise` calls used to multiply each vertex tint by its base color. This is sampled per multiply invocation, not per quad.
+ 
+The new detail timings are nested within their parent stages: `lightPipelineCalculate` and `lightVertexApply` are within `shadeQuad`; `colorProviderGet` and `colorVertexMultiply` are within `tintQuad`. Do not add parent and child timings. `colorProviderGet` may be zero for untinted quads or when no provider is available. All four values are estimates, and the 1-in-16 deterministic sampling can be affected by workload ordering.
+
 These stages are nested and inclusive: `modelPartEmit` can include `processQuad`; `processQuad` includes `tintQuad`, `shadeQuad`, and `bufferQuad`. Do not add these values together. Compare them to identify which inner operation dominates, not as independent costs. The existing `blockModel` remains the authoritative total for the full `renderModel` call.
 
 ### Current limitations
