@@ -20,6 +20,16 @@ public abstract class SodiumSmoothLightPipelineProfileMixin {
         BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.LIGHT_PIPELINE_SMOOTH_CALCULATE);
     }
 
+    @Inject(method = "getCachedFaceData", at = @At("HEAD"), remap = false, require = 0)
+    private void sodiumRust$beginFaceCacheLookup(CallbackInfo ci) {
+        BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.AO_FACE_CACHE_LOOKUP);
+    }
+
+    @Inject(method = "getCachedFaceData", at = @At("RETURN"), remap = false, require = 0)
+    private void sodiumRust$endFaceCacheLookup(CallbackInfo ci) {
+        BlockRenderProfiler.endSampledAccumulated(BlockRenderProfiler.Stage.AO_FACE_CACHE_LOOKUP);
+    }
+
     @Inject(method = "applyAlignedFullFace", at = @At("HEAD"), remap = false, require = 0)
     private void sodiumRust$beginAlignedFull(CallbackInfo ci) {
         BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.LIGHT_SMOOTH_ALIGNED_FULL);
