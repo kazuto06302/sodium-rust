@@ -2,6 +2,7 @@ package net.kztmc.sodiumrust.mixin.client;
 
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.builder.ChunkMeshBufferBuilder;
 import net.caffeinemc.mods.sodium.client.render.chunk.vertex.format.ChunkVertexEncoder;
+import java.lang.foreign.MemorySegment;
 import net.kztmc.sodiumrust.block.BlockRenderProfiler;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,9 +19,17 @@ public abstract class SodiumChunkMeshBufferBuilderProfileMixin {
     @Shadow @Final private int stride;
     @Shadow @Final private int initialCapacity;
     @Shadow private int vertexCapacity;
+    @Shadow private MemorySegment buffer;
 
     @Inject(method = "start(I)V", at = @At("HEAD"), remap = false, require = 0)
     private void sodiumRust$beginBufferStart(int sectionIndex, CallbackInfo ci) {
+        if (this.buffer == null) {
+            BlockRenderProfiler.recordCounter(BlockRenderProfiler.Stage.VERTEX_BUFFER_START_NULL);
+        } else if (this.vertexCapacity == this.initialCapacity) {
+            BlockRenderProfiler.recordCounter(BlockRenderProfiler.Stage.VERTEX_BUFFER_START_CAPACITY_MATCH);
+        } else {
+            BlockRenderProfiler.recordCounter(BlockRenderProfiler.Stage.VERTEX_BUFFER_START_CAPACITY_MISMATCH);
+        }
         BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.VERTEX_BUFFER_START);
         BlockRenderProfiler.beginSampledAccumulated(BlockRenderProfiler.Stage.VERTEX_BUFFER_INITIAL_RESET);
         BlockRenderProfiler.recordMetric(BlockRenderProfiler.Stage.VERTEX_BUFFER_RESET_BYTES,
